@@ -70,6 +70,8 @@ Exceptions: initial-sync, login, gates, camera.
 | `/notifications` | `NotificationsScreen` | Yes | Yes |
 | `/report` | `ReportIssueScreen` | Yes | Yes |
 | `/error-logs` | `ErrorLogsScreen` | Yes | Yes |
+| `/permissions-required` | `PermissionsRequiredScreen` | Yes* | No |
+| `/update` | `UpdateScreen` | No | No |
 | `/terms` | `TermsScreen` | No | No |
 | `/privacy` | `PrivacyScreen` | No | No |
 
@@ -82,7 +84,7 @@ Exceptions: initial-sync, login, gates, camera.
 3. Otherwise → allow.
 
 **Dev preview bypass** (when `debugToolsProvider` is true — DEBUG chip shortcuts):
-`/splash`, `/initial-sync`, and `/profile/edit` skip bounce-away guards (auth→dashboard, post-sync redirect, profile-edit feature flag, terms/permissions for those previews). See `docs/core/settings.md`.
+`/splash`, `/login`, `/terms`, `/privacy`, `/permissions-required`, `/initial-sync`, `/update`, and `/profile/edit` skip bounce-away guards (auth→dashboard, post-sync redirect, permissions-already-granted bounce, profile-edit feature flag, terms/permissions for those previews). See `docs/core/settings.md`.
 
 ### Tab transitions
 

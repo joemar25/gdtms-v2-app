@@ -8,6 +8,7 @@ import 'package:fsi_courier_app/core/auth/auth_storage.dart';
 import 'package:fsi_courier_app/core/database/local_delivery_dao.dart';
 import 'package:fsi_courier_app/core/database/bagsakan_dao.dart';
 import 'package:fsi_courier_app/core/models/delivery_status.dart';
+import 'package:fsi_courier_app/core/sync/sync_clock_policy.dart';
 import 'package:fsi_courier_app/core/sync/sync_upsert_policy.dart';
 import 'package:fsi_courier_app/shared/helpers/api_payload_helper.dart';
 
@@ -83,13 +84,38 @@ class DeliveryBootstrapService {
   /// FAILED_DELIVERY/MISROUTED/DELIVERED, bagsakan, and cleanup keep going.
   /// Purely additive: doesn't change fetch order, concurrency, or when Phase
   /// 2/3 run relative to each other.
+  /// Resolves full-vs-delta using [resolveUpdatedSinceForSync].
+  ///
+  /// REGRESSION GUARD: empty local table + stale lastSyncTime must never
+  /// choose delta (Home stuck at Deliveries 0). See sync_clock_policy.dart.
+  Future<int?> _resolvedUpdatedSince({required String logLabel}) async {
+    final storage = AuthStorage();
+    final stored = await storage.getLastSyncTime();
+    final localRows = await LocalDeliveryDao.instance.countAllRows();
+    final resolved = resolveUpdatedSinceForSync(
+      localDeliveryRowCount: localRows,
+      storedLastSyncTimeMs: stored,
+    );
+    if (resolved == null && stored != null && stored > 0 && localRows <= 0) {
+      debugPrint(
+        '[SYNC] $logLabel — local DB empty but lastSyncTime=$stored; '
+        'forcing FULL status sweep (delta cannot refill an empty table)',
+      );
+      // Persist zero so later calls stay consistent until a successful full sync.
+      await storage.setLastSyncTime(0);
+    }
+    return resolved;
+  }
+
   Future<void> syncFromApiWithProgress(
     ApiClient client, {
     void Function(String message)? onProgress,
     void Function()? onForDeliveryReady,
   }) async {
     final startTime = DateTime.now().millisecondsSinceEpoch;
-    final updatedSince = await AuthStorage().getLastSyncTime();
+    final updatedSince = await _resolvedUpdatedSince(
+      logLabel: 'syncFromApiWithProgress',
+    );
 
     debugPrint(
       '[SYNC] syncFromApiWithProgress — start (updatedSince: $updatedSince)',
@@ -124,6 +150,10 @@ class DeliveryBootstrapService {
       for (final e in sweep) {
         serverBarcodesPerStatus[e.key] = e.value;
       }
+      debugPrint(
+        '[SYNC] FULL sweep totals — '
+        '${serverBarcodesPerStatus.entries.map((e) => '${e.key}:${e.value.length}').join(', ')}',
+      );
     }
 
     // ── Phase 1b: Sync Bagsakan Groups (Authoritative) ───────────────────────
@@ -206,7 +236,7 @@ class DeliveryBootstrapService {
   /// Full sync: reconcile local pending items FIRST, then sweep statuses (or delta).
   Future<void> syncFromApi(ApiClient client) async {
     final startTime = DateTime.now().millisecondsSinceEpoch;
-    final updatedSince = await AuthStorage().getLastSyncTime();
+    final updatedSince = await _resolvedUpdatedSince(logLabel: 'syncFromApi');
 
     debugPrint('[SYNC] syncFromApi — start (updatedSince: $updatedSince)');
     // ── Phase 0 (PRIORITY): Reconcile local pending vs server ────────────────
@@ -231,6 +261,10 @@ class DeliveryBootstrapService {
       for (final e in sweep) {
         serverBarcodesPerStatus[e.key] = e.value;
       }
+      debugPrint(
+        '[SYNC] FULL sweep totals — '
+        '${serverBarcodesPerStatus.entries.map((e) => '${e.key}:${e.value.length}').join(', ')}',
+      );
     }
 
     // ── Phase 1b: Sync Bagsakan Groups (Authoritative) ───────────────────────

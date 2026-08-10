@@ -74,10 +74,15 @@ class ConfirmationDialog extends StatelessWidget {
               ),
             ),
             DSSpacing.hXl,
+            // Same shape on both actions — shared cardRadius, never M3 stadium.
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: confirmColor,
+                foregroundColor: DSColors.white,
                 minimumSize: const Size(double.infinity, 52),
+                shape: RoundedRectangleBorder(
+                  borderRadius: DSStyles.cardRadius,
+                ),
               ),
               onPressed: () => Navigator.pop(context, true),
               child: Text(confirmLabel),
@@ -90,6 +95,9 @@ class ConfirmationDialog extends StatelessWidget {
                   color: isDark
                       ? DSColors.separatorDark
                       : DSColors.separatorLight,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: DSStyles.cardRadius,
                 ),
               ),
               onPressed: () => Navigator.pop(context, false),

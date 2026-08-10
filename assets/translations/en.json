@@ -167,6 +167,8 @@
     "edit_profile": "Edit Profile",
     "account": {
       "inactive_account": "Your account is inactive. Contact support for help.",
+      "edit_profile": "Edit Profile",
+      "edit_profile_sub": "Update your photo, name, and email",
       "change_password": "Change Password",
       "change_password_sub": "Update your login password",
       "sign_out": "Sign Out",

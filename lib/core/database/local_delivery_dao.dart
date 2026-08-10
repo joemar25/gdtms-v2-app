@@ -444,6 +444,16 @@ class LocalDeliveryDao {
   ///
   /// NOTE: This excludes deliveries assigned to a Bagsakan group (bagsakan_id IS NOT NULL)
   /// to ensure they are only actionable through the Bagsakan workflow.
+  /// Total rows in [local_deliveries] (any status, including archived).
+  ///
+  /// Used by bootstrap to decide **full status sweep vs delta**: an empty table
+  /// with a non-zero [AuthStorage.lastSyncTime] cannot be repaired by delta.
+  Future<int> countAllRows() async {
+    final db = await _db;
+    final res = await db.rawQuery('SELECT COUNT(*) AS c FROM local_deliveries');
+    return Sqflite.firstIntValue(res) ?? 0;
+  }
+
   Future<int> countByStatus(String status) async {
     final db = await _db;
     final res = await db.rawQuery(

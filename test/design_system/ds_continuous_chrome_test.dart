@@ -276,29 +276,32 @@ void main() {
   });
 
   group('Header bottom edge — no dark corner spots', () {
-    testWidgets('headerShadow has no black channel (rounded corners stay clean)', (
+    testWidgets(
+      'headerShadow has no black channel (rounded corners stay clean)',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DSTheme.build(Brightness.light),
+            home: const Scaffold(body: SizedBox.expand()),
+          ),
+        );
+        final ctx = tester.element(find.byType(Scaffold));
+        final shadows = DSGlass.headerShadow(ctx);
+        expect(shadows, isNotEmpty);
+        for (final s in shadows) {
+          // Black under the curve = dirty spots on Dispatch / list headers.
+          expect(s.color.r + s.color.g + s.color.b, greaterThan(0.15));
+          expect(s.color, isNot(DSColors.black));
+          expect(s.color, isNot(const Color(0xFF000000)));
+          // Prefer brand-green ambient.
+          expect(s.color.g, greaterThan(s.color.r));
+        }
+      },
+    );
+
+    testWidgets('headerShadow dark mode still avoids pure black', (
       tester,
     ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: DSTheme.build(Brightness.light),
-          home: const Scaffold(body: SizedBox.expand()),
-        ),
-      );
-      final ctx = tester.element(find.byType(Scaffold));
-      final shadows = DSGlass.headerShadow(ctx);
-      expect(shadows, isNotEmpty);
-      for (final s in shadows) {
-        // Black under the curve = dirty spots on Dispatch / list headers.
-        expect(s.color.r + s.color.g + s.color.b, greaterThan(0.15));
-        expect(s.color, isNot(DSColors.black));
-        expect(s.color, isNot(const Color(0xFF000000)));
-        // Prefer brand-green ambient.
-        expect(s.color.g, greaterThan(s.color.r));
-      }
-    });
-
-    testWidgets('headerShadow dark mode still avoids pure black', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: DSTheme.build(Brightness.dark),

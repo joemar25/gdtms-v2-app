@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fsi_courier_app/core/settings/app_settings.dart';
 import 'package:fsi_courier_app/core/auth/auth_storage.dart';
 import 'package:fsi_courier_app/core/database/app_database.dart';
+import 'package:fsi_courier_app/core/services/profile_service.dart';
 
 class AuthState {
   const AuthState({
@@ -69,11 +70,18 @@ class AuthNotifier extends Notifier<AuthState> {
     final initialSync = await initialSyncFuture;
 
     if (isAuth && courier != null) {
-      final currentCourierId = courier['id']?.toString() ?? '';
+      final currentCourierId = courier['id']?.toString().trim() ?? '';
+      // Wipe local deliveries only when the **courier** identity truly changed
+      // (different courier logged in). Profile field refreshes must not flip
+      // `id` (see [updateCourierProfile] / [ProfileService.applyProfileUpdate]).
       if (currentCourierId.isNotEmpty &&
           lastCourierId != null &&
           currentCourierId != lastCourierId) {
         await AppDatabase.clearAllDeliveryData();
+        // Empty DB + stale lastSyncTime would trap us in delta-only mode
+        // and never re-download deliveries. Always reset the clock on wipe.
+        await _authStorage.setLastSyncTime(0);
+        await _authStorage.setNeedsFullResync(true);
         await _authStorage.setLastCourierId(currentCourierId);
       } else if (lastCourierId == null && currentCourierId.isNotEmpty) {
         await _authStorage.setLastCourierId(currentCourierId);
@@ -88,9 +96,32 @@ class AuthNotifier extends Notifier<AuthState> {
     );
   }
 
+  /// Full session write after **login** (or explicit identity replace).
+  ///
+  /// Prefer [updateCourierProfile] for `GET /me` / edit saves so sync identity
+  /// (`id` / `lastCourierId`) is never disturbed by profile fields.
   Future<void> setAuthenticated({required Map<String, dynamic> courier}) async {
     await _authStorage.setCourier(courier);
+    final id = courier['id']?.toString().trim() ?? '';
+    if (id.isNotEmpty) {
+      await _authStorage.setLastCourierId(id);
+    }
     state = state.copyWith(isAuthenticated: true, courier: courier);
+  }
+
+  /// Merge profile API fields onto the current courier **without** changing
+  /// sync identity. Safe for Profile tab refresh and edit-save.
+  ///
+  /// Returns the merged courier map (also written to secure storage).
+  Future<Map<String, dynamic>> updateCourierProfile(
+    Map<String, dynamic> incoming,
+  ) async {
+    final existing = state.courier;
+    final merged = ProfileService.applyProfileUpdate(existing, incoming);
+    await _authStorage.setCourier(merged);
+    // Do **not** touch lastCourierId — identity is locked from login.
+    state = state.copyWith(isAuthenticated: true, courier: merged);
+    return merged;
   }
 
   Future<void> markInitialSyncCompleted() async {

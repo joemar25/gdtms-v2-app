@@ -22,7 +22,7 @@ Reusable widgets used across two or more features.
 |-------------|---------------|---------|
 | `app_header_bar.dart` | `AppHeaderBar` / `DashboardHeaderBar` | Default: frost glass. **Continuous** (`showBottomBorder: false` + `DsIntegratedSubHeader`): **solid** brand AppBar — never transparent (Android black void). See design-system.md § Continuous chrome |
 | `bottom_nav_bar.dart` | `AppBottomNavBar` | Shell bottom nav — `DSGlass` chrome + primary sliding pill |
-| `confirmation_dialog.dart` | `ConfirmationDialog` | Generic yes/no dialog |
+| `confirmation_dialog.dart` | `ConfirmationDialog` | Generic yes/no dialog — filled + outlined actions share `DSStyles.cardRadius` (no mismatched M3 stadium) |
 | `date_strip_with_deliveries.dart` | `DateStripWithDeliveries` | Date-grouped delivery list strip |
 | `delivery_card.dart` | `DeliveryCard` | Delivery list item — normal and compact variants |
 | `empty_state.dart` | `EmptyState` | Centered icon + message for empty lists |

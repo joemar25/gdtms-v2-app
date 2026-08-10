@@ -98,9 +98,7 @@ class AppHeaderBar extends ConsumerWidget implements PreferredSizeWidget {
     // Floating bottom nav still uses [DSGlassChrome] glass.
     final overlayStyle = isBrandColor
         ? DsShellSystemUi.shell(context).copyWith(statusBarColor: brandSolid)
-        : (isDark
-              ? DsShellSystemUi.darkSurface
-              : DsShellSystemUi.lightSurface);
+        : (isDark ? DsShellSystemUi.darkSurface : DsShellSystemUi.lightSurface);
 
     final appBar = AppBar(
       scrolledUnderElevation: 0,

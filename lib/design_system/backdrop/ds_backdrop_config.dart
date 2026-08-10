@@ -56,18 +56,18 @@ class DsBrandBackdropConfig {
 
   /// ★ Main app after login (tabs + DsAppScaffold). Edit this for dashboard bg.
   ///
-  /// Modern calm work surface: layered gradient, soft brand orbs, light ambient
-  /// dots — not login-level waves. Keep [orbAlphaScale] moderate for readability.
-  /// Never set [orbAlphaScale] to 0 — dark mode becomes a pure black void.
+  /// Calm work surface: shell painter draws layered gradient + brand wash only.
+  /// Orbs/particles stay off here (gate/auth use them). Dark mode is not a pure
+  /// black void — charcoal-mint gradient is painted regardless of [showOrbs].
   static const shell = DsBrandBackdropConfig(
     variant: DsBackdrop.shell,
     showOrbs: false,
     showWaves: false,
-    showParticles: true,
+    showParticles: false,
     animate: true,
     opacity: 1.0,
-    orbAlphaScale: 0, // 0.9
-    particleCount: 15,
+    orbAlphaScale: 0,
+    particleCount: 0,
     loopDuration: Duration(seconds: 30),
     driftScale: 0.65,
   );

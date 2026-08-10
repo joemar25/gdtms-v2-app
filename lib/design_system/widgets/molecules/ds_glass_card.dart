@@ -7,7 +7,7 @@ import 'package:fsi_courier_app/design_system/tokens/ds_spacing.dart';
 import 'package:fsi_courier_app/design_system/tokens/ds_styles.dart';
 
 /// Frosted elevated surface used on gate screens (auth, permissions, update)
-/// and floating chrome (debug chip, splash feature chips).
+/// and floating chrome (splash feature chips).
 ///
 /// Prefer this over ad-hoc white boxes so login / reset / permissions / dev
 /// chrome share one look via [DSGlass].

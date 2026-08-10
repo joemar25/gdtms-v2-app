@@ -200,7 +200,7 @@ class DSGlass {
     ];
   }
 
-  /// Compact chip shadow (DEBUG chip, splash chips).
+  /// Compact chip shadow (splash feature chips; DEBUG chip uses its own glow).
   static List<BoxShadow> shadowCompact(BuildContext context) {
     final isDark = _isDark(context);
     return [

@@ -14,10 +14,14 @@ void main() {
       expect(DSColors.scaffoldDark, const Color(0xFF111111));
     });
 
-    test('shell preset keeps brand orbs visible (not pure black void)', () {
-      expect(DsBrandBackdropConfig.shell.orbAlphaScale, greaterThan(0.5));
-      expect(DsBrandBackdropConfig.shell.showOrbs, isTrue);
+    test('shell preset is calm gradient surface (no orbs/particles)', () {
+      // Depth comes from DsBackdropPainter shell gradient + brand wash,
+      // not floating orbs (those are gate/auth only).
       expect(DsBrandBackdropConfig.shell.variant, DsBackdrop.shell);
+      expect(DsBrandBackdropConfig.shell.showOrbs, isFalse);
+      expect(DsBrandBackdropConfig.shell.showParticles, isFalse);
+      expect(DsBrandBackdropConfig.shell.orbAlphaScale, 0);
+      expect(DsBrandBackdropConfig.shell.opacity, greaterThan(0));
     });
   });
 

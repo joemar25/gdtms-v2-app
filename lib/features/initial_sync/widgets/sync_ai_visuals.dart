@@ -47,7 +47,9 @@ SyncAiPhase syncPhaseFromProgress(String message, {required bool done}) {
       s.contains('wrap')) {
     return SyncAiPhase.organize;
   }
-  if (s.contains('download') ||
+  if (s.contains('profile') ||
+      s.contains('branch') ||
+      s.contains('download') ||
       s.contains('latest') ||
       s.contains('updat') ||
       s.contains('deliver') ||

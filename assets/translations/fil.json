@@ -167,6 +167,8 @@
     "edit_profile": "I-edit ang Profile",
     "account": {
       "inactive_account": "Hindi aktibo ang iyong account. Makipag-ugnayan sa suporta para sa tulong.",
+      "edit_profile": "I-edit ang Profile",
+      "edit_profile_sub": "I-update ang larawan, pangalan, at email",
       "change_password": "Palitan ang Password",
       "change_password_sub": "I-update ang iyong login password",
       "sign_out": "Mag-sign Out",

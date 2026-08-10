@@ -474,7 +474,7 @@
                                 "terms-and-conditions"
                             ]
                         },
-                        "description": "Public endpoint - no auth required. Returns the ITMS Terms and Conditions as markdown. NOT YET consumed by the mobile app — TermsScreen still ships a bundled asset (assets/legal/terms.md) and gates app entry via a locally-stored acceptance flag. Available for a future migration to match Privacy Policy. Cache-Control: public, max-age=3600. CORS: *."
+                        "description": "Public endpoint - no auth required. Returns the ITMS Terms and Conditions as markdown. Consumed by lib/features/legal/terms_screen.dart, which also keeps assets/legal/terms.md bundled as an offline fallback since /terms is the blocking first-run acceptance gate. Re-acceptance is driven by comparing the accepted last_updated against this response's last_updated, not a hardcoded version constant. Cache-Control: public, max-age=3600. CORS: *."
                     },
                     "response": [
                         {

@@ -436,6 +436,10 @@ class AppDatabase {
   /// Deletes ALL rows from [local_deliveries] and [delivery_update_queue].
   /// Called on logout and on session-fingerprint mismatch at login to prevent
   /// stale data from a previous user/server being visible to the next user.
+  ///
+  /// Callers that wipe the table **must also** reset
+  /// [AuthStorage.setLastSyncTime] to `0` (or the next bootstrap will run a
+  /// useless delta sync against an empty DB). See [DeliveryBootstrapService].
   static Future<void> clearAllDeliveryData() async {
     final db = await getInstance();
     await db.delete('local_deliveries');

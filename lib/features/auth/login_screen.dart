@@ -19,6 +19,7 @@ import 'package:fsi_courier_app/core/constants.dart';
 import 'package:fsi_courier_app/core/database/app_database.dart';
 import 'package:fsi_courier_app/core/providers/update_provider.dart';
 import 'package:fsi_courier_app/core/services/app_version_service.dart';
+import 'package:fsi_courier_app/core/services/profile_service.dart';
 import 'package:fsi_courier_app/core/services/runtime_environment_service.dart';
 import 'package:fsi_courier_app/core/settings/debug_ui_provider.dart';
 import 'package:fsi_courier_app/design_system/design_system.dart';
@@ -153,10 +154,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
         final user = mapFromKey(payload, 'user');
         final courier = mapFromKey(payload, 'courier');
-        final mergedCourier = <String, dynamic>{...user, ...courier};
+        // Prefer courier table id — never let user.id become session id
+        // (sync queue + local wipe keys use courier id).
+        final mergedCourier = ProfileService.sessionCourierFromLogin(
+          user: user,
+          courier: courier,
+        );
+        final courierId = ProfileService.courierIdFromLogin(
+          user: user,
+          courier: courier,
+        );
 
         // Session fingerprint — wipe stale local data if courier/server changed.
-        final courierId = mergedCourier['id']?.toString() ?? '';
         final runtimeBaseUrl =
             RuntimeEnvironmentService.instance.activeApiBaseUrl;
         final newFingerprint = '${runtimeBaseUrl}_$courierId';
@@ -168,10 +177,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         final isFirstInstall = prevFingerprint.isEmpty && lastCourierId == null;
         final identityChanged =
             (prevFingerprint.isNotEmpty && prevFingerprint != newFingerprint) ||
-            (lastCourierId != null && lastCourierId != courierId);
+            (lastCourierId != null &&
+                courierId.isNotEmpty &&
+                lastCourierId != courierId);
         final needsFullResync = isFirstInstall || identityChanged;
         if (needsFullResync) {
           await AppDatabase.clearAllDeliveryData();
+          // Critical: empty local table + non-zero lastSyncTime causes
+          // delta-only sync and permanently empty Home. Always zero the clock.
           await authStorage.setLastSyncTime(0);
         }
         await authStorage.setNeedsFullResync(needsFullResync);
@@ -179,7 +192,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
         await authStorage.setToken(token);
         await authStorage.setCourier(mergedCourier);
-        await authStorage.setLastCourierId(courierId);
+        if (courierId.isNotEmpty) {
+          await authStorage.setLastCourierId(courierId);
+        }
+        // Login only has `branch_id`, not nested `branch.branch_name`.
+        // Profile will fetch GET /me for branch — without changing courier id.
+        ProfileService.lastFetchedAt = null;
         await _saveCredentials();
         await ref.read(authProvider.notifier).initialize();
         if (mounted) goToDashboardAfterSubmit(context);

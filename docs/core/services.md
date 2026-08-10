@@ -2,7 +2,9 @@
   MAINTENANCE NOTICE
   ══════════════════════════════════════════════════════════════════════════════
   This file documents:
+    lib/core/services/app_config_service.dart
     lib/core/services/app_version_service.dart
+    lib/core/services/developer_access_service.dart
     lib/core/services/error_log_service.dart
     lib/core/services/location_ping_service.dart
     lib/core/services/profile_service.dart
@@ -28,7 +30,9 @@ Singleton or stateless service classes that perform a focused task.
 
 | File                         | Purpose                                                                   |
 | ---------------------------- | ------------------------------------------------------------------------- |
+| `app_config_service.dart`    | Cache-first remote config (retention, feature flags) from `GET /app-config` |
 | `app_version_service.dart`   | Reads app version from platform metadata once at boot                     |
+| `developer_access_service.dart` | Verifies the developer-mode password against the server                |
 | `error_log_service.dart`     | Writes to `error_logs` table; used across the app for error capture       |
 | `location_ping_service.dart` | Periodically POSTs the courier's GPS coordinates to the server            |
 | `profile_service.dart`       | Fetches and updates courier profile from/to the server                    |
@@ -37,6 +41,23 @@ Singleton or stateless service classes that perform a focused task.
 | `runtime_environment_service.dart` | Persists and exposes runtime Production/Developer mode base URL        |
 | `update_service.dart`        | Fetches the version manifest and opens the store listing for updates      |
 | `version_check_service.dart` | Compares app version to server's minimum supported version (legacy/store) |
+
+---
+
+## `app_config_service.dart`
+
+- Cache-first access to `GET /app-config` — retention policy and feature flags managed via the web admin's Mobile Content dashboard (App Configuration tab).
+- `current()` — in-memory (already fetched this session) → SharedPreferences cache → hardcoded `ConfigData()` defaults. Never makes a network call.
+- `refresh()` — fetches from the network, updates the cache and in-memory value on success; silently keeps whatever was already cached on any failure (background plumbing, not user-facing content).
+- Not wired to a fetch trigger yet — planned hook point is once-per-login, alongside delivery bootstrap.
+
+---
+
+## `developer_access_service.dart`
+
+- `verify(password)` — `POST /developer-mode/verify`. Returns `true`/`false` for a definitive server answer, or `null` if the check couldn't complete (offline/server error) — callers own the offline-fallback decision.
+- Replaces comparing against the local `kDeveloperPassword` dart-define: the password now lives server-side (`MobileDeveloperAccess` in the web admin) and can be rotated from the Mobile Content dashboard's Developer Access tab without an app release. The server never returns the password or its hash.
+- Not wired into `profile_screen.dart` yet — that screen still checks `kDeveloperPassword` locally.
 
 ---
 
@@ -71,9 +92,11 @@ Call this wherever a catch block needs to record something reviewable in the err
 
 ## `profile_service.dart`
 
-- `getProfile()` — GET `/couriers/{id}/profile`.
-- `updateProfile(payload)` — PATCH `/couriers/{id}/profile`.
-- Used by `ProfileScreen` and `ProfileEditScreen`.
+- `fetchProfile()` — `GET /me` (full courier including `profile_picture_url`).
+- `updateProfile(payload)` — `PATCH /me`.
+- `uploadProfileMedia(bytes, filename)` — multipart `POST /me/media` with `type=profile_picture` (10MB + extension checks). **Not** the delivery S3 `uploadMedia` path.
+- `profileCacheTtl` / `markFetchedNow` / `isCacheFresh` — 10‑minute local-first refresh clock for Profile tab.
+- Used by `ProfileScreen`, `ProfileEditScreen`, and login (marks cache fresh after login payload).
 
 ---
 
@@ -95,10 +118,8 @@ Call this wherever a catch block needs to record something reviewable in the err
 ## `runtime_environment_service.dart`
 
 - Loads `AppKeys.developerMode` from `SharedPreferences` during app startup.
-- Exposes `activeApiBaseUrl` based on mode:
-  - Production mode -> `API_BASE_URL_PROD`
-  - Developer mode -> `API_BASE_URL_DEMO`
-- Persists mode switches so the selection survives app restarts.
+- `activeApiBaseUrl` currently always returns the single `apiBaseUrl` constant (from `API_BASE_URL`) regardless of mode — there is no separate prod/demo URL switch today.
+- Persists mode switches so the selection survives app restarts; toggling mode does propagate to `SecureViewManager`'s developer-mode screenshot bypass.
 
 ---
 

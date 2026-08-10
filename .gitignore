@@ -67,7 +67,7 @@ build/
 .vscode/
 
 # Local environment / dart-define values — never commit real credentials
-dart_defines.json
+*dart_defines*
 
 # Platform-specific generated files
 android/.gradle/

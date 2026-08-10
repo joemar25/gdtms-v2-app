@@ -12,11 +12,12 @@ import 'package:fsi_courier_app/core/api/api_client.dart';
 import 'package:fsi_courier_app/core/auth/auth_provider.dart';
 import 'package:fsi_courier_app/core/auth/auth_storage.dart';
 import 'package:fsi_courier_app/core/providers/delivery_refresh_provider.dart';
-import 'package:fsi_courier_app/core/sync/delivery_bootstrap_service.dart';
+import 'package:fsi_courier_app/core/sync/initial_bootstrap_service.dart';
 import 'package:fsi_courier_app/design_system/design_system.dart';
 import 'package:fsi_courier_app/features/initial_sync/widgets/sync_ai_visuals.dart';
 
-/// Post-login setup gate — loads deliveries onto the phone before dashboard.
+/// Post-login setup gate — blocks the dashboard until **profile + deliveries**
+/// are fully ready (no early continue).
 ///
 /// Visual language is a modern loader (orb + steps), not splash marketing.
 /// All courier-facing copy stays plain delivery English.
@@ -32,6 +33,8 @@ class _InitialSyncScreenState extends ConsumerState<InitialSyncScreen> {
   bool _done = false;
   bool _canContinue = false;
   bool _isNavigating = false;
+  bool _failed = false;
+  String? _errorMessage;
   int _countdown = 3;
   Completer<void>? _animationCompleter;
 
@@ -53,50 +56,62 @@ class _InitialSyncScreenState extends ConsumerState<InitialSyncScreen> {
   }
 
   Future<void> _runSync() async {
-    debugPrint('[InitialSync] _runSync start');
+    debugPrint('[InitialSync] _runSync start (full gate)');
+    if (!mounted) return;
+
+    setState(() {
+      _done = false;
+      _canContinue = false;
+      _failed = false;
+      _errorMessage = null;
+      _isNavigating = false;
+      _progressText = 'Getting ready...';
+    });
+
     final container = ProviderScope.containerOf(context, listen: false);
     final client = ref.read(apiClientProvider);
     final authStorage = ref.read(authStorageProvider);
+    final authNotifier = ref.read(authProvider.notifier);
+
     void onProgress(String msg) {
       debugPrint('[InitialSync] progress: $msg');
       if (mounted) setState(() => _progressText = msg);
     }
 
-    final forDeliveryReady = Completer<void>();
-    void onForDeliveryReady() {
-      debugPrint('[InitialSync] FOR_DELIVERY ready — offering early continue');
-      if (!forDeliveryReady.isCompleted) forDeliveryReady.complete();
-    }
-
     final needsFullResync = await authStorage.needsFullResync();
+    final bootstrap = ref.read(initialBootstrapServiceProvider);
 
-    final syncFuture =
-        (needsFullResync
-                ? DeliveryBootstrapService.instance
-                      .clearAndSyncFromApiWithProgress(
-                        client,
-                        onProgress: onProgress,
-                        onForDeliveryReady: onForDeliveryReady,
-                      )
-                : DeliveryBootstrapService.instance.syncFromApiWithProgress(
-                    client,
-                    onProgress: onProgress,
-                    onForDeliveryReady: onForDeliveryReady,
-                  ))
-            .then((_) {
-              container.read(deliveryRefreshProvider.notifier).increment();
-            })
-            .catchError((e) {
-              debugPrint('[InitialSync] sync error: $e');
-            });
-
-    await Future.any([forDeliveryReady.future, syncFuture]);
+    final result = await bootstrap.run(
+      client: client,
+      authNotifier: authNotifier,
+      authStorage: authStorage,
+      needsFullResync: needsFullResync,
+      onProgress: onProgress,
+    );
 
     if (!mounted) return;
+
+    if (!result.success) {
+      debugPrint('[InitialSync] bootstrap failed: ${result.errorMessage}');
+      setState(() {
+        _failed = true;
+        _done = false;
+        _canContinue = false;
+        _errorMessage =
+            result.errorMessage ?? 'Something went wrong. Please try again.';
+        _progressText = 'Could not finish setup';
+      });
+      return;
+    }
+
+    // Refresh lists so dashboard mounts with complete data.
+    container.read(deliveryRefreshProvider.notifier).increment();
+
     _animationCompleter = Completer<void>();
     setState(() {
-      _progressText = 'Your deliveries are ready!';
+      _progressText = 'You\'re all set!';
       _done = true;
+      _failed = false;
     });
 
     // Never hang if the success animation callback is skipped (rebuilds, etc.).
@@ -125,7 +140,7 @@ class _InitialSyncScreenState extends ConsumerState<InitialSyncScreen> {
   }
 
   Future<void> _onContinue() async {
-    if (_isNavigating) return;
+    if (_isNavigating || _failed || !_done) return;
     setState(() => _isNavigating = true);
     debugPrint('[InitialSync] complete — marking initial sync done');
     try {
@@ -135,7 +150,11 @@ class _InitialSyncScreenState extends ConsumerState<InitialSyncScreen> {
     } catch (e, st) {
       debugPrint('[InitialSync] markInitialSyncCompleted failed: $e\n$st');
       if (mounted) {
-        setState(() => _isNavigating = false);
+        setState(() {
+          _isNavigating = false;
+          _failed = true;
+          _errorMessage = 'Could not finish setup. Please try again.';
+        });
       }
     }
   }
@@ -185,9 +204,8 @@ class _InitialSyncScreenState extends ConsumerState<InitialSyncScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        // Loading orb — visual only, no tech jargon in UI
                         SyncAiOrb(
-                              done: _done,
+                              done: _done && !_failed,
                               size: 176,
                               onSuccessComplete: _onOrbSuccessComplete,
                             )
@@ -202,14 +220,15 @@ class _InitialSyncScreenState extends ConsumerState<InitialSyncScreen> {
 
                         DSSpacing.hXl,
 
-                        // Plain courier language
                         AnimatedSwitcher(
                               duration: DSAnimations.dNormal,
                               child: Text(
-                                _done
+                                _failed
+                                    ? 'Setup incomplete'
+                                    : _done
                                     ? 'You\'re ready to go!'
-                                    : 'Getting your deliveries ready',
-                                key: ValueKey(_done),
+                                    : 'Getting everything ready',
+                                key: ValueKey('${_done}_$_failed'),
                                 textAlign: TextAlign.center,
                                 style: DSTypography.heading(color: titleColor)
                                     .copyWith(
@@ -234,9 +253,12 @@ class _InitialSyncScreenState extends ConsumerState<InitialSyncScreen> {
                         DSSpacing.hXs,
 
                         Text(
-                          _done
-                              ? 'You can start your deliveries on this phone'
-                              : 'Please wait a moment — this only happens once',
+                          _failed
+                              ? (_errorMessage ??
+                                    'We could not finish loading your account.')
+                              : _done
+                              ? 'Your profile and deliveries are ready on this phone'
+                              : 'Please wait — profile, branch, and deliveries must finish first',
                           textAlign: TextAlign.center,
                           style: DSTypography.body(
                             color: muted,
@@ -248,35 +270,78 @@ class _InitialSyncScreenState extends ConsumerState<InitialSyncScreen> {
 
                         DSSpacing.hXl,
 
-                        // ── Phase rail ─────────────────────────────────────
-                        SyncAiPhaseRail(active: phase)
-                            .animate()
-                            .fadeIn(
-                              delay: 220.ms,
-                              duration: DSAnimations.dNormal,
-                            )
-                            .slideY(
-                              begin: 0.1,
-                              end: 0,
-                              delay: 220.ms,
-                              duration: DSAnimations.dNormal,
+                        if (!_failed)
+                          SyncAiPhaseRail(active: phase)
+                              .animate()
+                              .fadeIn(
+                                delay: 220.ms,
+                                duration: DSAnimations.dNormal,
+                              )
+                              .slideY(
+                                begin: 0.1,
+                                end: 0,
+                                delay: 220.ms,
+                                duration: DSAnimations.dNormal,
+                              ),
+
+                        if (!_failed) DSSpacing.hLg,
+
+                        if (!_failed)
+                          SyncAiStatusStream(
+                            message: _progressText,
+                            done: _done,
+                          ).animate().fadeIn(
+                            delay: 280.ms,
+                            duration: DSAnimations.dNormal,
+                          ),
+
+                        if (_failed) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(DSSpacing.md),
+                            decoration: BoxDecoration(
+                              color: DSColors.error.withValues(
+                                alpha: DSStyles.alphaSubtle,
+                              ),
+                              borderRadius: DSStyles.cardRadius,
+                              border: Border.all(
+                                color: DSColors.error.withValues(
+                                  alpha: DSStyles.alphaMuted,
+                                ),
+                              ),
                             ),
-
-                        DSSpacing.hLg,
-
-                        // ── Live stream status ─────────────────────────────
-                        SyncAiStatusStream(
-                          message: _progressText,
-                          done: _done,
-                        ).animate().fadeIn(
-                          delay: 280.ms,
-                          duration: DSAnimations.dNormal,
-                        ),
+                            child: Text(
+                              _errorMessage ??
+                                  'Something went wrong during setup.',
+                              textAlign: TextAlign.center,
+                              style: DSTypography.body(
+                                color: isDark
+                                    ? DSColors.errorDark
+                                    : DSColors.errorText,
+                              ).copyWith(fontSize: DSTypography.sizeSm),
+                            ),
+                          ),
+                          DSSpacing.hLg,
+                          SizedBox(
+                            width: double.infinity,
+                            height: 52,
+                            child: FilledButton.icon(
+                              onPressed: _isNavigating ? null : _runSync,
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: Text(
+                                'Try again',
+                                style: DSTypography.button().copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
 
                         DSSpacing.hXl,
 
-                        // ── CTA ────────────────────────────────────────────
-                        if (_done && _canContinue)
+                        // CTA only after full success — never while still syncing.
+                        if (_done && _canContinue && !_failed)
                           _SyncContinueButton(
                                 countdown: _countdown,
                                 loading: _isNavigating,

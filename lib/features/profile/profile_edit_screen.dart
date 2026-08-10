@@ -7,20 +7,17 @@
 //
 // Purpose:
 //   Allows the authenticated courier to update their profile information,
-//   including display name, phone number, and profile picture.
+//   including display name, email, and profile picture.
 //
 // Key behaviours:
 //   • Online-only — profile updates require an active internet connection.
-//     No sync queue is used; all changes are sent immediately via direct API.
-//   • Profile picture — picked from gallery, uploaded via POST /me/media
-//     (S3 or API fallback), then the returned URL is included in the PATCH.
-//   • Form fields — validated before submission; changes are sent via
-//     PATCH /me.
-//   • Loading overlay — [LoadingOverlay] blocks input while the save request
-//     is in flight, preventing duplicate submissions.
-//   • Auth state refresh — after a successful save, [AuthProvider] is
-//     re-fetched so the updated name/picture propagates to the profile screen
-//     and the app header immediately.
+//     No sync queue; all changes go direct to the API.
+//   • Profile picture — gallery pick (resized), multipart POST /me/media via
+//     [ProfileService], then URL included in PATCH /me. Size/type validated.
+//   • Form fields — validated before submission; PATCH /me for text fields.
+//   • Loading overlay — blocks double-submit while save is in flight.
+//   • Local persist — on success, [AuthNotifier.updateCourierProfile] writes
+//     display fields only (courier id for sync is never changed).
 //
 // Navigation:
 //   Route: /profile/edit
@@ -37,7 +34,7 @@ import 'package:fsi_courier_app/core/api/api_client.dart';
 import 'package:fsi_courier_app/core/auth/auth_provider.dart';
 import 'package:fsi_courier_app/core/auth/courier_session_provider.dart';
 import 'package:fsi_courier_app/core/providers/connectivity_provider.dart';
-import 'package:fsi_courier_app/shared/helpers/api_payload_helper.dart';
+import 'package:fsi_courier_app/core/services/profile_service.dart';
 import 'package:fsi_courier_app/shared/helpers/snackbar_helper.dart';
 import 'package:fsi_courier_app/shared/widgets/loading_overlay.dart';
 import 'package:fsi_courier_app/shared/widgets/app_header_bar.dart';
@@ -93,10 +90,28 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   }
 
   Future<void> _pickImage() async {
-    final picked = await _picker.pickImage(source: ImageSource.gallery);
-    if (picked != null) {
-      setState(() => _profileImage = File(picked.path));
+    // Downscale for mobile upload — API allows 10MB; keep quality high enough
+    // for an avatar without shipping multi‑megapixel originals.
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 85,
+    );
+    if (picked == null) return;
+
+    final file = File(picked.path);
+    final bytes = await file.length();
+    if (bytes > ProfileService.maxBytes) {
+      if (!mounted) return;
+      showErrorNotification(
+        context,
+        'Photo is too large (max 10MB). Choose a smaller image.',
+      );
+      return;
     }
+
+    setState(() => _profileImage = file);
   }
 
   Future<void> _save() async {
@@ -117,6 +132,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
 
     try {
       final api = ref.read(apiClientProvider);
+      final profile = ProfileService.instance;
 
       final payload = <String, dynamic>{
         'name': _usernameController.text.trim(),
@@ -126,50 +142,64 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
         'email': _emailController.text.trim(),
       };
 
-      // Upload profile picture first if changed, then include the returned URL.
+      // 1) Upload new photo first (multipart /me/media) — abort save on failure
+      // so we never PATCH text while the courier thinks the photo went through.
       if (_profileImage != null) {
         final bytes = await _profileImage!.readAsBytes();
-        final uploadResult = await api.uploadMedia<Map<String, dynamic>>(
+        final filename = _profileImage!.path.split(RegExp(r'[/\\]')).last;
+        final safeName = filename.isEmpty || !filename.contains('.')
+            ? 'profile_picture.jpg'
+            : filename;
+
+        final uploadResult = await profile.uploadProfileMedia(
+          api,
           bytes: bytes,
-          filename: 'profile_picture.jpg',
-          type: 'profile_picture',
-          parser: (d) {
-            if (d is Map<String, dynamic>) return d;
-            if (d is Map) return d.map((k, v) => MapEntry(k.toString(), v));
-            return <String, dynamic>{};
-          },
+          filename: safeName,
         );
-        if (uploadResult is ApiSuccess<Map<String, dynamic>>) {
-          final inner = uploadResult.data['data'];
-          final url =
-              (inner is Map
-                      ? inner['url'] ?? inner['profile_picture_url']
-                      : uploadResult.data['url'])
-                  ?.toString();
-          if (url != null && url.isNotEmpty) {
-            payload['profile_picture_url'] = url;
-          }
-        } else {
+
+        if (uploadResult is! ApiSuccess<Map<String, dynamic>>) {
+          if (!mounted) return;
+          final msg = switch (uploadResult) {
+            ApiServerError<Map<String, dynamic>>(:final message) => message,
+            ApiBadRequest<Map<String, dynamic>>(:final message) => message,
+            ApiNetworkError<Map<String, dynamic>>(:final message) => message,
+            ApiValidationError<Map<String, dynamic>>(:final message) =>
+              message ?? 'Photo rejected by server.',
+            _ => 'Profile picture upload failed.',
+          };
+          showErrorNotification(context, msg);
+          return;
+        }
+
+        final url = ProfileService.mediaUrlFromResponse(uploadResult.data);
+        if (url == null || url.isEmpty) {
           if (!mounted) return;
           showErrorNotification(
             context,
-            'Profile picture upload failed. Text changes will still be saved.',
+            'Photo uploaded but no URL returned. Try again.',
           );
+          return;
         }
+        payload['profile_picture_url'] = url;
       }
 
-      final result = await api.patch<Map<String, dynamic>>(
-        '/me',
-        data: payload,
-        parser: parseApiMap,
-      );
+      // 2) PATCH text fields (+ optional photo URL for clients that need it).
+      final result = await profile.updateProfile(api, payload: payload);
 
       if (!mounted) return;
 
       if (result is ApiSuccess<Map<String, dynamic>>) {
-        final data = result.data['data'];
-        if (data is Map<String, dynamic>) {
-          await ref.read(authProvider.notifier).setAuthenticated(courier: data);
+        final data = ProfileService.courierFromResponse(result.data);
+        if (data != null) {
+          // Ensure picture URL is present even if PATCH body omitted it.
+          if (payload['profile_picture_url'] != null &&
+              (data['profile_picture_url'] == null ||
+                  data['profile_picture_url'].toString().isEmpty)) {
+            data['profile_picture_url'] = payload['profile_picture_url'];
+          }
+          // Profile fields only — preserve courier id for sync queue / wipe key.
+          await ref.read(authProvider.notifier).updateCourierProfile(data);
+          ProfileService.markFetchedNow();
         }
         if (!mounted) return;
         showSuccessNotification(context, 'Profile updated successfully.');

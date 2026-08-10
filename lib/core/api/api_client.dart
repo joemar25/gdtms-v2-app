@@ -300,6 +300,35 @@ class ApiClient {
     }
   }
 
+  /// Multipart POST (e.g. profile picture → `me/media`).
+  ///
+  /// Dio sets the multipart boundary; do not force `Content-Type: application/json`.
+  Future<ApiResult<T>> postMultipart<T>(
+    String path, {
+    required FormData formData,
+    required T Function(dynamic) parser,
+  }) async {
+    final relativePath = path.startsWith('/') ? path.substring(1) : path;
+    debugPrint('[API] POST multipart $relativePath');
+    try {
+      final response = await _dio.post<dynamic>(
+        relativePath,
+        data: formData,
+        options: Options(contentType: 'multipart/form-data'),
+      );
+      debugPrint('[API] POST multipart $relativePath → ${response.statusCode}');
+      return _mapResponse<T>(response, parser);
+    } catch (e) {
+      if (e is DioException && e.response != null) {
+        debugPrint(
+          '[API] POST multipart $relativePath ERROR DATA: ${e.response?.data}',
+        );
+      }
+      debugPrint('[API] POST multipart $relativePath ERROR: $e');
+      return _mapError<T>(e);
+    }
+  }
+
   Future<ApiResult<T>> patch<T>(
     String path, {
     Map<String, dynamic>? data,

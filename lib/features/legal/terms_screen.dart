@@ -7,47 +7,112 @@
 //
 // Purpose:
 //   Displays the Terms & Conditions that couriers must accept before using
-//   the app for the first time (or after a Terms version bump).
+//   the app for the first time (or after the backend's Terms content changes).
+//
+//   Content is fetched from GET /terms-and-conditions (backend-managed) and
+//   cached in SharedPreferences. A bundled `assets/legal/terms.md` copy is
+//   used as an offline fallback ONLY when there's no cache yet and no
+//   network — the acceptance gate must never fully strand a brand-new
+//   courier with no connectivity.
+//
+//   Re-acceptance is driven by the API's `last_updated` field rather than a
+//   hardcoded version constant: the accepted value is compared against the
+//   most recently known `last_updated`, so the legal team can force every
+//   courier to re-accept just by updating the policy on the web.
 //
 //   When [viewOnly] is false (default), an "Accept" button is shown pinned
 //   to the bottom. It becomes active only after the user has scrolled to the
-//   end. Acceptance is persisted via SharedPreferences key 'terms_accepted_version'.
+//   end.
 //
 //   When [viewOnly] is true (accessed via /terms?mode=view from the profile),
 //   no accept button is shown.
 //
 // Routes:
-//   /terms            — first-time acceptance gate
+//   /terms            — first-time / re-acceptance gate
 //   /terms?mode=view  — read-only (from Profile → Legal section)
 // =============================================================================
 
-import 'package:flutter/material.dart';
-import 'package:fsi_courier_app/core/constants.dart';
+import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:fsi_courier_app/core/api/api_client.dart';
+import 'package:fsi_courier_app/core/constants.dart';
+import 'package:fsi_courier_app/shared/helpers/api_payload_helper.dart';
 import 'package:fsi_courier_app/design_system/design_system.dart';
 import 'package:fsi_courier_app/shared/widgets/app_header_bar.dart';
 
-/// The version string stored in prefs when terms are accepted.
-/// Bump this to force re-acceptance on the next Terms update.
-const kTermsVersion = 'v1';
+/// The bundled `assets/legal/terms.md` fallback's own effective date. Keep in
+/// sync by hand whenever that file's content is updated.
+const kBundledTermsLastUpdated = 'April 2026';
 
-class TermsScreen extends StatefulWidget {
+const _kTermsCacheKey = 'terms_content_cache_v1';
+const _kTermsAcceptedKey = 'terms_accepted_last_updated';
+
+/// Legacy flag from before Terms moved to the API — kept only to migrate
+/// existing installs once without forcing a needless mass re-prompt.
+const _kLegacyTermsAcceptedVersionKey = 'terms_accepted_version';
+const _kLegacyTermsVersion = 'v1';
+
+/// The `last_updated` value the app currently knows about: whatever's cached
+/// from the last successful `/terms-and-conditions` fetch, else the bundled
+/// fallback's own date. Used by both this screen and the router's
+/// acceptance-gate redirect so they always agree.
+Future<String> currentTermsLastUpdated() async {
+  final prefs = await SharedPreferences.getInstance();
+  final raw = prefs.getString(_kTermsCacheKey);
+  if (raw != null) {
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final lastUpdated = decoded['last_updated'] as String?;
+      if (lastUpdated != null && lastUpdated.isNotEmpty) return lastUpdated;
+    } catch (_) {
+      // Corrupt cache entry — fall through to the bundled fallback.
+    }
+  }
+  return kBundledTermsLastUpdated;
+}
+
+/// The `last_updated` value the courier has accepted, or `null` if they have
+/// never accepted anything yet.
+///
+/// One-time migration: installs that accepted under the old
+/// [_kLegacyTermsAcceptedVersionKey] flag are treated as having accepted the
+/// bundled fallback content (what they actually saw at the time), so this
+/// refactor alone doesn't force everyone to re-accept.
+Future<String?> readAcceptedTermsLastUpdated() async {
+  final prefs = await SharedPreferences.getInstance();
+  final accepted = prefs.getString(_kTermsAcceptedKey);
+  if (accepted != null) return accepted;
+
+  if (prefs.getString(_kLegacyTermsAcceptedVersionKey) ==
+      _kLegacyTermsVersion) {
+    await prefs.setString(_kTermsAcceptedKey, kBundledTermsLastUpdated);
+    return kBundledTermsLastUpdated;
+  }
+  return null;
+}
+
+class TermsScreen extends ConsumerStatefulWidget {
   const TermsScreen({super.key, this.viewOnly = false});
 
   final bool viewOnly;
 
   @override
-  State<TermsScreen> createState() => _TermsScreenState();
+  ConsumerState<TermsScreen> createState() => _TermsScreenState();
 }
 
-class _TermsScreenState extends State<TermsScreen> {
+class _TermsScreenState extends ConsumerState<TermsScreen> {
   final ScrollController _scrollCtrl = ScrollController();
   bool _scrolledToEnd = false;
   bool _accepting = false;
+  bool _isFetching = false;
   String _content = '';
+  String _lastUpdated = kBundledTermsLastUpdated;
 
   @override
   void initState() {
@@ -64,8 +129,89 @@ class _TermsScreenState extends State<TermsScreen> {
   }
 
   Future<void> _loadContent() async {
-    final raw = await rootBundle.loadString(AppAssets.legalTerms);
-    if (mounted) setState(() => _content = raw);
+    if (_isFetching) return;
+    _isFetching = true;
+
+    try {
+      if (_content.isEmpty) {
+        final prefs = await SharedPreferences.getInstance();
+        final cachedRaw = prefs.getString(_kTermsCacheKey);
+        String? cachedContent;
+        String? cachedLastUpdated;
+        if (cachedRaw != null) {
+          try {
+            final decoded = jsonDecode(cachedRaw) as Map<String, dynamic>;
+            cachedContent = decoded['content'] as String?;
+            cachedLastUpdated = decoded['last_updated'] as String?;
+          } catch (_) {
+            // Corrupt cache entry — ignore and fall through to the asset.
+          }
+        }
+
+        if (cachedContent != null && cachedContent.isNotEmpty) {
+          if (mounted) {
+            setState(() {
+              _content = cachedContent!;
+              _lastUpdated = cachedLastUpdated ?? kBundledTermsLastUpdated;
+            });
+          }
+        } else {
+          final raw = await rootBundle.loadString(AppAssets.legalTerms);
+          if (mounted) {
+            setState(() {
+              _content = raw;
+              _lastUpdated = kBundledTermsLastUpdated;
+            });
+          }
+        }
+      }
+
+      final result = await ref
+          .read(apiClientProvider)
+          .get<Map<String, dynamic>>(
+            '/terms-and-conditions',
+            parser: parseApiMap,
+          );
+
+      if (!mounted) return;
+
+      if (result is ApiSuccess<Map<String, dynamic>>) {
+        try {
+          final body = mapFromKey(result.data, 'data');
+          final freshContent = (body['content'] as String?) ?? '';
+          final freshLastUpdated =
+              (body['last_updated'] as String?) ?? kBundledTermsLastUpdated;
+          if (freshContent.isEmpty) return;
+
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(
+            _kTermsCacheKey,
+            jsonEncode({
+              'content': freshContent,
+              'last_updated': freshLastUpdated,
+            }),
+          );
+
+          if (!mounted) return;
+          final contentChanged = freshContent != _content;
+          setState(() {
+            _content = freshContent;
+            _lastUpdated = freshLastUpdated;
+            // The old scroll position doesn't count for new text — make the
+            // courier scroll the updated Terms before Accept re-enables.
+            if (contentChanged) _scrolledToEnd = false;
+          });
+        } catch (_) {
+          // Malformed response — keep whatever is already displayed
+          // (cache or bundled asset), never leave the gate stuck.
+        }
+      }
+      // Any other ApiResult variant: silently keep the current content —
+      // there is always a bundled/cached fallback already on screen, so no
+      // error state is needed here (unlike the optional Privacy Policy view).
+    } finally {
+      _isFetching = false;
+    }
   }
 
   void _onScroll() {
@@ -79,7 +225,7 @@ class _TermsScreenState extends State<TermsScreen> {
   Future<void> _accept() async {
     setState(() => _accepting = true);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('terms_accepted_version', kTermsVersion);
+    await prefs.setString(_kTermsAcceptedKey, _lastUpdated);
     if (!mounted) return;
     setState(() => _accepting = false);
     if (context.canPop()) {

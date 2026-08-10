@@ -156,6 +156,23 @@ class DSTheme {
         ),
       ),
 
+      // Outlined Buttons — same radius as filled/elevated (no M3 stadium pill)
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: activePrimary,
+          minimumSize: const Size.fromHeight(48),
+          padding: EdgeInsets.symmetric(
+            vertical: DSSpacing.md,
+            horizontal: DSSpacing.xl,
+          ),
+          textStyle: DSTypography.button(),
+          side: BorderSide(
+            color: isDark ? DSColors.separatorDark : DSColors.separatorLight,
+          ),
+          shape: RoundedRectangleBorder(borderRadius: DSStyles.cardRadius),
+        ),
+      ),
+
       // Text Buttons
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(

@@ -347,12 +347,15 @@ class _ReportIssueScreenState extends ConsumerState<ReportIssueScreen> {
             DSSpacing.hLg,
 
             // ── Include logs ───────────────────────────────────────────────
-            Container(
-              decoration: BoxDecoration(
-                color: cardColor,
+            // Material (not DecoratedBox) so CheckboxListTile ink/splash paint
+            // on this surface instead of a hidden ancestor (Flutter assert).
+            Material(
+              color: cardColor,
+              shape: RoundedRectangleBorder(
                 borderRadius: DSStyles.cardRadius,
-                border: Border.all(color: borderColor),
+                side: BorderSide(color: borderColor),
               ),
+              clipBehavior: Clip.antiAlias,
               child: CheckboxListTile(
                 value: _includeLogs,
                 onChanged: (v) => setState(() => _includeLogs = v ?? true),

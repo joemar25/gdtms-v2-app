@@ -9,6 +9,7 @@ import 'package:fsi_courier_app/core/auth/auth_provider.dart';
 import 'package:fsi_courier_app/design_system/design_system.dart';
 import 'package:fsi_courier_app/features/permissions/providers/location_provider.dart';
 import 'package:fsi_courier_app/features/permissions/providers/permissions_provider.dart';
+import 'package:fsi_courier_app/features/permissions/permissions_gate.dart';
 import 'package:fsi_courier_app/features/permissions/permissions_required_screen.dart';
 import 'package:fsi_courier_app/features/auth/login_screen.dart';
 import 'package:fsi_courier_app/features/auth/reset_password_screen.dart';
@@ -41,7 +42,6 @@ import 'package:fsi_courier_app/core/config.dart';
 import 'package:fsi_courier_app/core/settings/debug_ui_provider.dart';
 import 'package:fsi_courier_app/shared/router/router_keys.dart';
 import 'package:fsi_courier_app/shared/widgets/bottom_nav_bar.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 final initialLocationProvider = Provider<String>((ref) => '/splash');
 
@@ -190,16 +190,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           path == '/login' || path == '/reset-password' || path == '/splash';
       final isUpdateRoute = path == '/update';
       final isLegalRoute = path == '/terms' || path == '/privacy';
-      // Dev shortcuts (DEBUG chip): allow hard-to-reach screens while tools on.
+      // Dev shortcuts (DEBUG chip): allow hard-to-reach onboarding / gate
+      // screens while tools are on (terms, permissions, splash, etc.).
       final debugTools = ref.read(debugToolsProvider);
       final isDevPreviewRoute =
           debugTools &&
           (path == '/splash' ||
+              path == '/login' ||
+              path == '/terms' ||
+              path == '/privacy' ||
+              path == '/permissions-required' ||
               path == '/initial-sync' ||
+              path == '/update' ||
               path == '/profile/edit');
 
       // Allow unauthenticated users to access auth routes
       if (!auth.isAuthenticated) {
+        // DEBUG previews (terms, permissions, …) stay open without sign-in.
+        if (isDevPreviewRoute) return null;
         if (!isAuthRoute && !isUpdateRoute) {
           return '/login';
         }
@@ -210,40 +218,47 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // After auth, before anything else: ensure the courier has accepted T&C.
       // Dev preview routes skip so shortcuts stay usable mid-session.
       if (!isLegalRoute && !isAuthRoute && !isDevPreviewRoute) {
-        final prefs = await SharedPreferences.getInstance();
-        if (prefs.getString('terms_accepted_version') != kTermsVersion) {
+        final acceptedLastUpdated = await readAcceptedTermsLastUpdated();
+        final currentLastUpdated = await currentTermsLastUpdated();
+        if (acceptedLastUpdated != currentLastUpdated) {
           return '/terms';
         }
       }
 
       // ── GLOBAL PERMISSIONS GUARD (location → camera → notifications) ──
-      if (path != '/splash' &&
-          !isUpdateRoute &&
-          !isLegalRoute &&
-          !isDevPreviewRoute) {
-        final allReady = locationState.isReady && permsState.isReady;
-        if (!allReady) {
-          if (path != '/permissions-required') {
-            return '/permissions-required';
-          }
-          return null;
-        } else if (path == '/permissions-required') {
-          return '/dashboard';
-        }
+      // REGRESSION: do NOT wrap this in `!isDevPreviewRoute`. Preview may skip
+      // *forcing* other routes onto the gate, but once the user is ON the gate
+      // and all grants succeed, we always leave (see permissions_gate.dart).
+      final allPermsReady = locationState.isReady && permsState.isReady;
+      if (path == '/permissions-required') {
+        final next = nextRouteAfterPermissions(
+          locationReady: locationState.isReady,
+          permissionsReady: permsState.isReady,
+          initialSyncCompleted: auth.initialSyncCompleted,
+        );
+        if (next != null) return next;
+        // Not ready yet — stay on the gate.
+        return null;
+      }
+      if (shouldForcePermissionsGate(
+        allReady: allPermsReady,
+        isDevPreviewRoute: isDevPreviewRoute,
+        path: path,
+      )) {
+        return '/permissions-required';
       }
 
-      // Authenticated users leave auth routes — except DEBUG splash preview.
-      if (auth.isAuthenticated && isAuthRoute) {
-        if (!(debugTools && path == '/splash')) {
-          return '/dashboard';
-        }
-        return null;
+      // Authenticated users leave auth routes — except DEBUG previews
+      // (splash / login) so the onboarding chrome can be reviewed in-app.
+      if (auth.isAuthenticated && isAuthRoute && !isDevPreviewRoute) {
+        return '/dashboard';
       }
 
       // ── INITIAL SYNC GUARD ──
       if (!auth.initialSyncCompleted &&
           path != '/initial-sync' &&
-          !isLegalRoute) {
+          !isLegalRoute &&
+          !isDevPreviewRoute) {
         return '/initial-sync';
       }
       // Allow re-open via DEBUG shortcut even after sync completed.
@@ -251,10 +266,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return '/dashboard';
       }
 
-      // Profile edit is feature-flagged; DEBUG tools bypass for develop only.
-      if (path == '/profile/edit' && !kEnableProfileEdit && !debugTools) {
-        return '/profile';
-      }
+      // Profile edit is always available for authenticated couriers
+      // ([kEnableProfileEdit] is permanently on).
 
       if (path == '/') return '/dashboard';
       return null;

@@ -37,9 +37,10 @@ Exposes `authProvider` — a `StateNotifierProvider<AuthNotifier, AuthState>`.
 
 ### Key methods on `AuthNotifier`
 
-- `restoreSession()` — reads from `AuthStorage`; called by `SplashScreen`.
-- `login(token)` — writes token to `AuthStorage`, transitions to `authenticated`.
-- `logout()` — clears token from `AuthStorage`, transitions to `unauthenticated`, navigates to `/login`.
+- `initialize()` — reads token/courier from `AuthStorage`; if courier `id` ≠ `lastCourierId`, wipes local delivery/sync DB (true courier change only).
+- `setAuthenticated(courier:)` — **login / identity replace** only; writes courier + `lastCourierId`.
+- `updateCourierProfile(incoming)` — **profile `GET/PATCH /me` only**; merges display fields, never changes sync identity (`id`).
+- `clearAuth()` / logout — clears secure session (not full delivery wipe; login fingerprint handles that).
 
 ### Router integration
 

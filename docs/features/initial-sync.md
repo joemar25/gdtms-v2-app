@@ -4,6 +4,7 @@
   This file documents:
     lib/features/initial_sync/initial_sync_screen.dart
     lib/features/initial_sync/widgets/sync_ai_visuals.dart
+    lib/core/sync/initial_bootstrap_service.dart
 
   Update this document whenever you change those files.
   Header on sources: "DOCS: docs/features/initial-sync.md"
@@ -16,21 +17,49 @@
 
 | File | Role |
 |------|------|
-| `lib/features/initial_sync/initial_sync_screen.dart` | Route `/initial-sync` — bootstrap logic + composition |
-| `lib/features/initial_sync/widgets/sync_ai_visuals.dart` | AI-sync visuals: orb, phase rail, status stream |
+| `lib/features/initial_sync/initial_sync_screen.dart` | Route `/initial-sync` — UI gate + retry |
+| `lib/features/initial_sync/widgets/sync_ai_visuals.dart` | Orb, phase rail, status stream |
+| `lib/core/sync/initial_bootstrap_service.dart` | **Orchestration** — profile + full delivery sync |
 
 ---
 
 ## Purpose
 
-Shown after first login (or when local delivery data must be reseeded). Blocks dashboard until enough data is ready (FOR_DELIVERY first; remainder can finish in background).
+Shown after first login (or when local data must be reseeded). **Hard gate:** the courier cannot reach the dashboard until bootstrap succeeds.
+
+Ready means:
+
+1. **Profile** — successful `GET /me` applied via `updateCourierProfile` (branch, names, photo) without changing courier `id`
+2. **Deliveries** — always **wipe + full status sweep** (`clearAndSyncFromApiWithProgress`: FOR_DELIVERY, FAILED_DELIVERY, MISROUTED, DELIVERED + bagsakan). Never delta-only on this gate.
+3. `needsFullResync` cleared to `false` after success
+4. Only then: success UI → countdown → `markInitialSyncCompleted()` → `/dashboard`
+
+On failure: error + **Try again** (does **not** mark initial sync complete).
+
+### Empty-DB recovery (continuous / pull-to-refresh)
+
+If `local_deliveries` is empty but `last_sync_time` is still non-zero, **delta cannot refill the table**.  
+`DeliveryBootstrapService._resolvedUpdatedSince` forces a **full status sweep**. Wipe paths also `setLastSyncTime(0)`.
+
+---
 
 ## Flow
 
-1. Mount → full or delta sync via `DeliveryBootstrapService` (`needsFullResync`).
-2. `onProgress` messages drive status stream + phase rail.
-3. Early continue when FOR_DELIVERY is ready.
-4. Orb success animation → Continue countdown → `markInitialSyncCompleted()`.
+```
+Mount
+  → InitialBootstrapService.run
+       1. Loading your profile…  (GET /me)
+       2. clear + FULL download of all delivery statuses
+       3. Almost done…
+  → success?
+       yes → orb success → “Start delivering (3…2…1)” → mark complete → dashboard
+       no  → “Setup incomplete” + Try again (stay on /initial-sync)
+```
+
+### Removed (by design)
+
+- `Future.any([forDeliveryReady, syncFuture])` early continue — incomplete Home.
+- Delta-only path on the post-login gate — empty DB + stale lastSyncTime trap.
 
 ## Visual language (≠ splash)
 
@@ -39,15 +68,24 @@ Shown after first login (or when local delivery data must be reseeded). Blocks d
 | Brand logo + feature chips | Orbital loader + step rail |
 | Marketing tagline | Plain courier progress lines |
 
-Phases (courier-facing labels): **Start → Load → Sort → Done**
+Phases: **Start → Load → Sort → Done** (progress strings map via `syncPhaseFromProgress`, including “profile” / “branch”).
 
-### Copy rules
+## Tests (regression — do not weaken)
 
-All courier-visible strings must be plain delivery language (no “workspace”,
-“sync engine”, “index”, “AI”, “fetch”). Progress messages live in
-`DeliveryBootstrapService` and are shown on this screen.
+| File | Covers |
+|------|--------|
+| `test/core/regression/onboarding_sync_regression_test.dart` | **Master suite**: identity wipe, empty-DB delta trap, hard gate, permissions auto-exit, branch completeness |
+| `test/core/sync/sync_clock_policy_test.dart` | `resolveUpdatedSinceForSync` pure policy |
+| `test/core/sync/initial_bootstrap_service_test.dart` | Bootstrap orchestration + hooks |
+| `test/core/services/profile_service_identity_test.dart` | Login / applyProfileUpdate identity |
+| `test/features/permissions/permissions_gate_test.dart` | Auto-advance routes |
+
+```bash
+flutter test test/core/regression/ test/core/sync/ test/core/services/profile_service_identity_test.dart test/features/permissions/
+```
 
 ## Notes
 
-- Sync logic is independent of UI widgets — do not couple bootstrap service to paint code.
+- Bootstrap service is independent of paint code.
 - Reduced motion freezes orb spin; success path still completes the completer.
+- DEBUG chip can still open `/initial-sync` for preview via dev tools.

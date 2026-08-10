@@ -54,6 +54,7 @@ import 'package:fsi_courier_app/core/settings/app_settings.dart';
 import 'package:fsi_courier_app/core/settings/compact_mode_provider.dart';
 import 'package:fsi_courier_app/core/settings/dashboard_feel_provider.dart';
 import 'package:fsi_courier_app/core/settings/debug_ui_provider.dart';
+import 'package:fsi_courier_app/core/services/profile_service.dart';
 import 'package:fsi_courier_app/core/services/push_notification_service.dart';
 import 'package:fsi_courier_app/core/services/runtime_environment_service.dart';
 import 'package:fsi_courier_app/shared/helpers/api_payload_helper.dart';
@@ -101,7 +102,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     _loadSettings();
     _loadDeviceSpecs();
     _loadErrorLogCount();
-    _loadProfile();
+    // Local-first: show secure-storage courier immediately; network only if
+    // missing or cache older than [ProfileService.profileCacheTtl].
+    _loadProfile(force: false);
   }
 
   Future<void> _refresh() async {
@@ -109,27 +112,51 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       _loadSettings(),
       _loadDeviceSpecs(),
       _loadErrorLogCount(),
-      _loadProfile(),
+      _loadProfile(force: true),
       ref.read(updateProvider.notifier).checkForUpdate(),
     ]);
   }
 
-  Future<void> _loadProfile() async {
+  /// Loads profile offline-first.
+  ///
+  /// - Always renders from [authProvider].courier (secure storage).
+  /// - Network `GET /me` when online AND any of:
+  ///   missing local, incomplete local (e.g. login only had `branch_id`),
+  ///   cache older than [ProfileService.profileCacheTtl], or [force].
+  /// - Pull-to-refresh uses [force] `true`.
+  Future<void> _loadProfile({bool force = false}) async {
     if (!mounted) return;
-    final isOnline = ref.read(isOnlineProvider);
-    if (!isOnline) return;
 
-    final result = await ref
-        .read(apiClientProvider)
-        .get<Map<String, dynamic>>('/me', parser: parseApiMap);
+    final local = ref.read(authProvider).courier;
+    final hasLocal = local != null && local.isNotEmpty;
+    final complete = ProfileService.isLocalProfileComplete(local);
+
+    // Skip network only when local is complete *and* still within TTL.
+    if (hasLocal && complete && !force && ProfileService.isCacheFresh) {
+      return;
+    }
+
+    final isOnline = ref.read(isOnlineProvider);
+    if (!isOnline) {
+      // Offline: keep whatever is in secure storage; do not clear or spin.
+      return;
+    }
+
+    // Incomplete login snapshot / stale / forced → GET /me (includes branch).
+    final result = await ProfileService.instance.fetchProfile(
+      ref.read(apiClientProvider),
+    );
 
     if (!mounted) return;
 
     if (result is ApiSuccess<Map<String, dynamic>>) {
-      final data = result.data['data'];
-      if (data is Map<String, dynamic>) {
-        await ref.read(authProvider.notifier).setAuthenticated(courier: data);
-        if (mounted && data['is_active'] == false) {
+      final data = ProfileService.courierFromResponse(result.data);
+      if (data != null) {
+        // Profile fields only — never rewrite courier id used by sync.
+        await ref.read(authProvider.notifier).updateCourierProfile(data);
+        ProfileService.markFetchedNow();
+        final after = ref.read(authProvider).courier;
+        if (mounted && after?['is_active'] == false) {
           showErrorNotification(
             context,
             'profile.account.inactive_account'.tr(),
@@ -137,6 +164,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         }
       }
     }
+    // Failures are silent on background refresh so a flaky network does not
+    // toast every time the Profile tab opens; pull-to-refresh still re-tries.
   }
 
   Future<void> _loadErrorLogCount() async {
@@ -452,10 +481,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
     final courier = authState.courier ?? {};
-    final branchName =
-        (courier['branch'] is Map && courier['branch']['branch_name'] != null)
-        ? courier['branch']['branch_name'].toString()
-        : '-';
+    final branchName = ProfileService.branchDisplayName(courier) ?? '-';
     final isActive = courier['is_active'] != false;
     final isCompact = ref.watch(compactModeProvider);
     final showDebugUi = ref.watch(showDebugUiProvider);
@@ -542,6 +568,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 _ModernCard(
                   isDark: isDark,
                   children: [
+                    // Edit requires network (photo upload + PATCH /me).
+                    if (isOnline) ...[
+                      DSDetailTile(
+                        icon: Icons.manage_accounts_rounded,
+                        iconColor: DSColors.primary,
+                        title: 'profile.account.edit_profile'.tr(),
+                        subtitle: 'profile.account.edit_profile_sub'.tr(),
+                        onTap: () => context.push('/profile/edit'),
+                      ),
+                      _CardDivider(isDark: isDark),
+                    ],
                     DSDetailTile(
                       icon: Icons.password_rounded,
                       iconColor: DSColors.primary,
@@ -980,6 +1017,8 @@ class _ProfileHeroCard extends StatelessWidget {
         .trim();
     final email = courier['email']?.toString() ?? 'profile.info.no_email'.tr();
     final courierCode = courier['courier_code']?.toString() ?? '-';
+    // Edit needs API — hide all edit affordances while offline.
+    final canEdit = isOnline;
 
     return DSHeroCard(
       padding: EdgeInsets.all(DSSpacing.md),
@@ -987,46 +1026,85 @@ class _ProfileHeroCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              // Avatar
-              Container(
-                width: DSSpacing.huge + DSSpacing.md,
-                height: DSSpacing.huge + DSSpacing.md,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: DSColors.white.withValues(
-                      alpha: DSStyles.alphaMuted,
-                    ),
-                    width: DSStyles.strokeWidth,
-                  ),
-                  color: DSColors.white.withValues(alpha: DSStyles.alphaSubtle),
-                ),
-                child: Hero(
-                  tag: 'profile_avatar',
-                  child: ClipOval(
-                    child: courier['profile_picture_url'] != null
-                        ? Image.network(
-                            courier['profile_picture_url'].toString(),
-                            width: DSSpacing.huge + DSSpacing.md,
-                            height: DSSpacing.huge + DSSpacing.md,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, e, s) => Center(
-                              child: Icon(
-                                Icons.person_rounded,
-                                size: DSIconSize.xl,
-                                color: DSColors.white,
+              Builder(
+                builder: (context) {
+                  final size = DSSpacing.huge + DSSpacing.md;
+                  return GestureDetector(
+                    onTap: canEdit ? () => context.push('/profile/edit') : null,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: size,
+                          height: size,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: DSColors.white.withValues(
+                                alpha: DSStyles.alphaMuted,
                               ),
+                              width: DSStyles.strokeWidth,
                             ),
-                          )
-                        : const Center(
-                            child: Icon(
-                              Icons.person_rounded,
-                              size: DSIconSize.xl,
-                              color: DSColors.white,
+                            color: DSColors.white.withValues(
+                              alpha: DSStyles.alphaSubtle,
                             ),
                           ),
-                  ),
-                ).dsHeroEntry(delay: const Duration(milliseconds: 200)),
+                          child:
+                              Hero(
+                                tag: 'profile_avatar',
+                                child: ClipOval(
+                                  child: courier['profile_picture_url'] != null
+                                      ? Image.network(
+                                          courier['profile_picture_url']
+                                              .toString(),
+                                          width: size,
+                                          height: size,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, e, s) => Center(
+                                            child: Icon(
+                                              Icons.person_rounded,
+                                              size: DSIconSize.xl,
+                                              color: DSColors.white,
+                                            ),
+                                          ),
+                                        )
+                                      : const Center(
+                                          child: Icon(
+                                            Icons.person_rounded,
+                                            size: DSIconSize.xl,
+                                            color: DSColors.white,
+                                          ),
+                                        ),
+                                ),
+                              ).dsHeroEntry(
+                                delay: const Duration(milliseconds: 200),
+                              ),
+                        ),
+                        if (canEdit)
+                          Positioned(
+                            bottom: 0,
+                            right: 0,
+                            child: Container(
+                              padding: const EdgeInsets.all(DSSpacing.xs),
+                              decoration: BoxDecoration(
+                                color: DSColors.primary,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: DSColors.white,
+                                  width: DSStyles.borderWidth,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.camera_alt_rounded,
+                                color: DSColors.white,
+                                size: DSIconSize.xs,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
               ),
               DSSpacing.wMd,
 
@@ -1095,24 +1173,8 @@ class _ProfileHeroCard extends StatelessWidget {
                 ),
               ),
 
-              // Edit Button — ONLY visible when ONLINE and profile edit is enabled
-              if (isOnline && kEnableProfileEdit)
-                IconButton(
-                  onPressed: () => context.push('/profile/edit'),
-                  icon: Icon(
-                    Icons.edit_note_rounded,
-                    color: DSColors.white,
-                    size: DSIconSize.xl,
-                  ),
-                  style: IconButton.styleFrom(
-                    backgroundColor: DSColors.white.withValues(
-                      alpha: DSStyles.alphaSubtle,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: DSStyles.cardRadius,
-                    ),
-                  ),
-                ),
+              // No separate pencil — modern pattern is avatar (photo cue) +
+              // one labeled "Edit Profile" row under Account (see below).
             ],
           ),
           DSSpacing.hMd,

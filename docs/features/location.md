@@ -31,4 +31,7 @@ Blocking screen shown when the courier has not granted location permission. The 
 
 ## Notes
 
-- The router guard in `app_router.dart` re-evaluates on every `locationProvider` change. No manual navigation is needed after permission is granted.
+- Unified permissions gate is `PermissionsRequiredScreen` (`/permissions-required`) — location + camera + notifications.
+- **Auto-advance:** when all three are ready, `nextRouteAfterPermissions` returns `/initial-sync` or `/dashboard`. Router always redirects (even with DEBUG tools). Screen also `context.go`s via `ref.listen` so the UI never sticks after the last grant.
+- DEBUG preview can *open* `/permissions-required` without forcing other routes onto it, but **cannot stay** once all permissions are granted.
+- Pure rules live in `lib/features/permissions/permissions_gate.dart` (unit-tested).

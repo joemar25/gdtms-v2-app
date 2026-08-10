@@ -1,10 +1,6 @@
 {
   "_comment": "Copy this file to dart_defines.json and fill in your values. dart_defines.json is git-ignored — never commit real credentials.",
 
-  "API_BASE_PROD": "",
-  "API_BASE_DEMO": "",
-  "API_BASE_LOCAL": "",
-
   "API_BASE_URL": "http://YOUR_API_BASE_URL/api/mbl",
 
   "AWS_ACCESS_KEY_ID": "",
@@ -17,5 +13,14 @@
   "FIREBASE_API_KEY_ANDROID": "EXAMPLE_FIREBASE_API_KEY_REPLACE_WITH_REAL",
   "FIREBASE_API_KEY_IOS": "EXAMPLE_FIREBASE_API_KEY_REPLACE_WITH_REAL",
   "FIREBASE_API_KEY_WINDOWS": "EXAMPLE_FIREBASE_API_KEY_REPLACE_WITH_REAL",
-  "ENABLE_PROFILE_EDIT": false
+
+  "SECURE_SCREENSHOTS": true,
+  "ENABLE_GLOBAL_SEARCH": false,
+  "IS_PLAYSTORE_DISTRIBUTION": true,
+  "PASSWORD": "",
+
+  "_comment_visibility_windows": "Set > 0 to enable test windows. 0 = production (no expiry). NEVER commit non-zero values for prod builds.",
+  "FAILED_DELIVERY_VISIBILITY_MINUTES": 0,
+  "MISROUTED_VISIBILITY_MINUTES": 0,
+  "FOR_DELIVERY_VISIBILITY_MINUTES": 0
 }

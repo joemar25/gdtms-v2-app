@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fsi_courier_app/core/services/runtime_environment_service.dart';
+import 'package:fsi_courier_app/core/settings/dashboard_feel_provider.dart';
 import 'package:fsi_courier_app/core/settings/debug_ui_provider.dart';
 import 'package:fsi_courier_app/shared/router/router_keys.dart';
 import 'package:fsi_courier_app/shared/widgets/debug_ui_toggle.dart';
@@ -60,14 +61,46 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('DEV SHORTCUTS'), findsOneWidget);
+    // Environment panel — only clear, useful facts.
+    expect(find.text('WHERE THIS BUILD TALKS TO'), findsOneWidget);
+    expect(find.text('API server'), findsOneWidget);
+    expect(find.text('Server status'), findsOneWidget);
+    expect(find.text('App version'), findsOneWidget);
+    // New Feel layout toggle (same as Profile).
+    expect(find.text('New Feel dashboard'), findsOneWidget);
+    expect(find.text('ONBOARDING / GATES'), findsOneWidget);
     expect(find.text('Splash screen'), findsOneWidget);
+    expect(find.text('Login'), findsOneWidget);
+    expect(find.text('Terms & conditions'), findsOneWidget);
+    expect(find.text('Privacy policy'), findsOneWidget);
+    expect(find.text('Permissions'), findsOneWidget);
     expect(find.text('Initial sync'), findsOneWidget);
+    expect(find.text('App update'), findsOneWidget);
     expect(find.text('Edit profile'), findsOneWidget);
     expect(find.text('Theme'), findsOneWidget);
     expect(find.text('Light'), findsOneWidget);
     expect(find.text('System'), findsOneWidget);
     expect(find.text('Dark'), findsOneWidget);
     expect(find.text('Hide debug chrome'), findsOneWidget);
+  });
+
+  testWidgets('new feel toggle updates provider without closing sheet', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_harness(container));
+    await tester.tap(find.text('DEBUG'));
+    await tester.pumpAndSettle();
+
+    expect(container.read(dashboardFeelProvider), isFalse);
+    expect(find.text('Classic layout · off'), findsOneWidget);
+
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+
+    expect(container.read(dashboardFeelProvider), isTrue);
+    expect(find.text('Premium layout · on'), findsOneWidget);
+    // Sheet stays open so other toggles remain reachable.
+    expect(find.text('DEV SHORTCUTS'), findsOneWidget);
   });
 
   testWidgets('second tap does not stack sheets — closes instead', (

@@ -5,21 +5,61 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'package:fsi_courier_app/core/auth/auth_provider.dart';
 import 'package:fsi_courier_app/design_system/design_system.dart';
+import 'package:fsi_courier_app/features/permissions/permissions_gate.dart';
 import 'package:fsi_courier_app/features/permissions/providers/location_provider.dart';
 import 'package:fsi_courier_app/features/permissions/providers/permissions_provider.dart';
 
 /// Gate before dashboard — location, camera, notifications.
 ///
-/// Visual language matches onboarding gates (quiet backdrop + glass cards),
-/// not a plain white form.
-class PermissionsRequiredScreen extends ConsumerWidget {
+/// When **all** are granted, navigates automatically to the next step
+/// (initial sync or dashboard). Router also redirects; this listen is
+/// belt-and-suspenders so the UI never sticks after the last grant.
+///
+/// Visual language matches onboarding gates (quiet backdrop + glass cards).
+class PermissionsRequiredScreen extends ConsumerStatefulWidget {
   const PermissionsRequiredScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PermissionsRequiredScreen> createState() =>
+      _PermissionsRequiredScreenState();
+}
+
+class _PermissionsRequiredScreenState
+    extends ConsumerState<PermissionsRequiredScreen> {
+  bool _navigating = false;
+
+  void _maybeContinue() {
+    if (_navigating || !mounted) return;
+    final locationReady = ref.read(locationProvider).isReady;
+    final permsReady = ref.read(extraPermissionsProvider).isReady;
+    final initialSyncDone = ref.read(authProvider).initialSyncCompleted;
+    final next = nextRouteAfterPermissions(
+      locationReady: locationReady,
+      permissionsReady: permsReady,
+      initialSyncCompleted: initialSyncDone,
+    );
+    if (next == null) return;
+    _navigating = true;
+    // Post-frame so we don't navigate during build/listen notification.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.go(next);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Auto-advance when the last permission flips to granted.
+    ref.listen(locationProvider, (_, _) => _maybeContinue());
+    ref.listen(extraPermissionsProvider, (_, _) => _maybeContinue());
+    // Also check on every build (covers already-ready mount / race).
+    _maybeContinue();
+
     final locationState = ref.watch(locationProvider);
     final locationNotifier = ref.read(locationProvider.notifier);
     final permsState = ref.watch(extraPermissionsProvider);

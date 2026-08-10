@@ -56,10 +56,15 @@ no longer the source of truth — that is documentation debt that causes future 
 
 ## Changelog
 
+### 2026-08-07 — Terms & Conditions now also consumed from the API
+
+- `GET /api/mbl/terms-and-conditions` is now consumed by `TermsScreen` (`lib/features/legal/terms_screen.dart`), cached under `terms_content_cache_v1`. `assets/legal/terms.md` stays bundled as a last-resort offline fallback, since `/terms` doubles as the blocking first-run acceptance gate and must never fully strand a courier with no connectivity.
+- Re-acceptance is now driven by the response's `last_updated` field instead of a hardcoded app constant — updating the policy on the web forces every courier to re-accept, with no app release. See `currentTermsLastUpdated()` / `readAcceptedTermsLastUpdated()` in `terms_screen.dart` and the redirect guard in `app_router.dart`.
+
 ### 2026-08-06 — Legal documents via API
 
 - **NEW** `GET /api/mbl/privacy-policy` — public, no auth. Returns the Privacy Policy as markdown, backend-managed so content can be edited without an app release. Consumed by `PrivacyScreen` (`lib/features/legal/privacy_screen.dart`), cached in SharedPreferences for offline viewing.
-- **NEW** `GET /api/mbl/terms-and-conditions` — public, no auth, same response shape. Live on the backend but **not yet consumed** by the app — `TermsScreen` still ships a bundled asset and gates app entry via a local acceptance flag; migrating it is a follow-up.
+- **NEW** `GET /api/mbl/terms-and-conditions` — public, no auth, same response shape.
 - Response envelope for both: `{"success": true, "data": {slug, title, app, effective_date, last_updated, content_type, content, contact_email}}`. `Cache-Control: public, max-age=3600`.
 - Note: this dated entry (rather than a `vX.Y` bump) is deliberate — the web repo's Postman export is already ahead at v4.3.0 for unrelated FCM-token changes that were never backfilled into this changelog. That version reconciliation is a separate gap, not addressed here.
 
@@ -281,7 +286,7 @@ Body: `{ "latitude": 14.5995, "longitude": 120.9842, "accuracy": 10.5 }`
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/privacy-policy` | No | Returns Privacy Policy as markdown. Consumed by `PrivacyScreen`, cached locally for offline use. |
-| GET | `/terms-and-conditions` | No | Returns Terms & Conditions as markdown. **Not yet consumed** by the app — `TermsScreen` still ships a bundled asset. |
+| GET | `/terms-and-conditions` | No | Returns Terms & Conditions as markdown. Consumed by `TermsScreen`, which also keeps a bundled asset as an offline fallback since `/terms` is the blocking acceptance gate. Re-acceptance is driven by `last_updated`. |
 
 **Response shape** (both endpoints)
 
