@@ -2,6 +2,7 @@
   MAINTENANCE NOTICE
   ══════════════════════════════════════════════════════════════════════════════
   This file documents:
+    lib/core/providers/app_config_provider.dart
     lib/core/providers/connectivity_provider.dart
     lib/core/providers/delivery_refresh_provider.dart
     lib/core/providers/location_provider.dart
@@ -21,6 +22,7 @@ Global Riverpod providers that are not feature-specific.
 
 | File | Provider | Type |
 |------|----------|------|
+| `app_config_provider.dart` | `appConfigProvider` | `NotifierProvider<AppConfigNotifier, ConfigData>` |
 | `connectivity_provider.dart` | `isOnlineProvider` | `StreamProvider<bool>` |
 | `delivery_refresh_provider.dart` | `deliveryRefreshProvider` | `StateProvider<int>` |
 | `location_provider.dart` | `locationProvider` | `StateNotifierProvider<LocationNotifier, LocationState>` |
@@ -28,6 +30,21 @@ Global Riverpod providers that are not feature-specific.
 | `sync_provider.dart` | `syncManagerProvider` | `NotifierProvider<SyncManagerNotifier, SyncState>` |
 | `../sync/sync_write_coordinator.dart` | `syncWriteCoordinatorProvider` | `Provider<SyncWriteCoordinator>` |
 | `update_provider.dart` | `updateProvider` | `NotifierProvider<UpdateNotifier, UpdateState>` |
+
+---
+
+## `app_config_provider.dart` — `appConfigProvider`
+
+Riverpod wrapper around `AppConfigService` (see [services.md](services.md)). Seeds `ConfigData()` defaults (dart-define fallbacks), then two methods keep it current:
+
+- **`loadFromCache()`** — cache-only, no network. Called from `splash_screen.dart`'s `_initialize()` on **every app boot**, before navigation, so a previously-fetched server config applies from the first frame even fully offline. Without this step, a courier who logged in once and simply reopens the app later (session persists, no fresh login) would keep getting dart-define defaults instead of the cached server values — the settings are saved to `SharedPreferences` by `AppConfigService.refresh()`, but nothing re-reads them into the running app state without this call.
+- **`load()`** — hits `GET /app-config` and applies the fresh result. Called once per login from `InitialSyncScreen._runSync()`, alongside delivery bootstrap — non-blocking, so a slow/failed fetch never delays getting into the app. Picks up anything an admin changed since the last cache write.
+
+Both apply the same way:
+- `enable_global_search` — read directly via `ref.watch(appConfigProvider.select((c) => c.enableGlobalSearch))` in `app_header_bar.dart`'s dashboard header.
+- `secure_screenshots` — pushed into `SecureViewManager.applyRemoteConfig()` so `ds_secure_view.dart`'s bypass check picks it up without needing a `ref` (that file has no Riverpod dependency).
+
+Until the first cache write ever happens (fresh install, never been online), the dart-define values (`SECURE_SCREENSHOTS`, `ENABLE_GLOBAL_SEARCH`) remain in effect as the fallback, same pattern as Privacy Policy/Terms.
 
 ---
 

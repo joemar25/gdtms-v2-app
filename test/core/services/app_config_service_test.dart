@@ -34,15 +34,18 @@ void main() {
       expect(data.secureScreenshots, isFalse);
     });
 
-    test('falls back to today\'s hardcoded constants when keys are missing', () {
-      final data = ConfigData.fromJson({});
+    test(
+      'falls back to today\'s hardcoded constants when keys are missing',
+      () {
+        final data = ConfigData.fromJson({});
 
-      expect(data.localDataRetentionDays, kLocalDataRetentionDays);
-      expect(data.paidDeliveryRetentionDays, kPaidDeliveryRetentionDays);
-      expect(data.enableGlobalSearch, kEnableGlobalSearch);
-      expect(data.featureBagsakan, isTrue);
-      expect(data.secureScreenshots, kSecureScreenshots);
-    });
+        expect(data.localDataRetentionDays, kLocalDataRetentionDays);
+        expect(data.paidDeliveryRetentionDays, kPaidDeliveryRetentionDays);
+        expect(data.enableGlobalSearch, kEnableGlobalSearch);
+        expect(data.featureBagsakan, isTrue);
+        expect(data.secureScreenshots, kSecureScreenshots);
+      },
+    );
 
     test('default constructor matches today\'s hardcoded constants', () {
       final data = ConfigData();
@@ -78,34 +81,43 @@ void main() {
       service = AppConfigService(mockApiClient);
     });
 
-    test('current() returns hardcoded defaults when nothing is cached', () async {
-      final data = await service.current();
+    test(
+      'current() returns hardcoded defaults when nothing is cached',
+      () async {
+        final data = await service.current();
 
-      expect(data.localDataRetentionDays, kLocalDataRetentionDays);
-      expect(data.paidDeliveryRetentionDays, kPaidDeliveryRetentionDays);
-    });
+        expect(data.localDataRetentionDays, kLocalDataRetentionDays);
+        expect(data.paidDeliveryRetentionDays, kPaidDeliveryRetentionDays);
+      },
+    );
 
-    test('refresh() caches a successful response for current() to read back', () async {
-      when(
-        () => mockApiClient.get<Map<String, dynamic>>(
-          '/app-config',
-          parser: any(named: 'parser'),
-        ),
-      ).thenAnswer(
-        (_) async => ApiSuccess({
-          'success': true,
-          'data': {'local_data_retention_days': 7, 'enable_global_search': true},
-        }),
-      );
+    test(
+      'refresh() caches a successful response for current() to read back',
+      () async {
+        when(
+          () => mockApiClient.get<Map<String, dynamic>>(
+            '/app-config',
+            parser: any(named: 'parser'),
+          ),
+        ).thenAnswer(
+          (_) async => ApiSuccess({
+            'success': true,
+            'data': {
+              'local_data_retention_days': 7,
+              'enable_global_search': true,
+            },
+          }),
+        );
 
-      final fresh = await service.refresh();
-      expect(fresh.localDataRetentionDays, 7);
+        final fresh = await service.refresh();
+        expect(fresh.localDataRetentionDays, 7);
 
-      // A brand-new service instance (simulating the next app launch) should
-      // read the persisted cache, not the hardcoded defaults.
-      final reloaded = await AppConfigService(mockApiClient).current();
-      expect(reloaded.localDataRetentionDays, 7);
-    });
+        // A brand-new service instance (simulating the next app launch) should
+        // read the persisted cache, not the hardcoded defaults.
+        final reloaded = await AppConfigService(mockApiClient).current();
+        expect(reloaded.localDataRetentionDays, 7);
+      },
+    );
 
     test('refresh() silently keeps existing values on failure', () async {
       when(

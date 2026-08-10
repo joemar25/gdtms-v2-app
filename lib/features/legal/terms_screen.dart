@@ -77,6 +77,45 @@ Future<String> currentTermsLastUpdated() async {
   return kBundledTermsLastUpdated;
 }
 
+/// Fetches `/terms-and-conditions` and writes the result to the local cache
+/// on success. Best-effort — silently does nothing on any failure (offline,
+/// malformed response, etc.), so callers never need their own error
+/// handling. Returns the fresh content/last_updated on success, or `null`
+/// otherwise.
+///
+/// Single source of truth for the fetch-and-cache-write step: called both by
+/// [_TermsScreenState._loadContent] (to update the screen's own UI state)
+/// and by `splash_screen.dart` at every app boot (cache-write only, so the
+/// router's re-acceptance gate reflects an admin's content change without
+/// the courier needing to have already visited this screen).
+Future<({String content, String lastUpdated})?> refreshTermsCache(
+  ApiClient api,
+) async {
+  final result = await api.get<Map<String, dynamic>>(
+    '/terms-and-conditions',
+    parser: parseApiMap,
+  );
+  if (result is! ApiSuccess<Map<String, dynamic>>) return null;
+
+  try {
+    final body = mapFromKey(result.data, 'data');
+    final freshContent = (body['content'] as String?) ?? '';
+    final freshLastUpdated =
+        (body['last_updated'] as String?) ?? kBundledTermsLastUpdated;
+    if (freshContent.isEmpty) return null;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kTermsCacheKey,
+      jsonEncode({'content': freshContent, 'last_updated': freshLastUpdated}),
+    );
+
+    return (content: freshContent, lastUpdated: freshLastUpdated);
+  } catch (_) {
+    return null;
+  }
+}
+
 /// The `last_updated` value the courier has accepted, or `null` if they have
 /// never accepted anything yet.
 ///
@@ -166,49 +205,20 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
         }
       }
 
-      final result = await ref
-          .read(apiClientProvider)
-          .get<Map<String, dynamic>>(
-            '/terms-and-conditions',
-            parser: parseApiMap,
-          );
+      final fresh = await refreshTermsCache(ref.read(apiClientProvider));
+      if (!mounted || fresh == null) return;
 
-      if (!mounted) return;
-
-      if (result is ApiSuccess<Map<String, dynamic>>) {
-        try {
-          final body = mapFromKey(result.data, 'data');
-          final freshContent = (body['content'] as String?) ?? '';
-          final freshLastUpdated =
-              (body['last_updated'] as String?) ?? kBundledTermsLastUpdated;
-          if (freshContent.isEmpty) return;
-
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(
-            _kTermsCacheKey,
-            jsonEncode({
-              'content': freshContent,
-              'last_updated': freshLastUpdated,
-            }),
-          );
-
-          if (!mounted) return;
-          final contentChanged = freshContent != _content;
-          setState(() {
-            _content = freshContent;
-            _lastUpdated = freshLastUpdated;
-            // The old scroll position doesn't count for new text — make the
-            // courier scroll the updated Terms before Accept re-enables.
-            if (contentChanged) _scrolledToEnd = false;
-          });
-        } catch (_) {
-          // Malformed response — keep whatever is already displayed
-          // (cache or bundled asset), never leave the gate stuck.
-        }
-      }
-      // Any other ApiResult variant: silently keep the current content —
-      // there is always a bundled/cached fallback already on screen, so no
-      // error state is needed here (unlike the optional Privacy Policy view).
+      // Any failure (offline, malformed response, etc.) leaves `fresh` null
+      // above — keep whatever is already displayed (cache or bundled asset),
+      // never leave the gate stuck.
+      final contentChanged = fresh.content != _content;
+      setState(() {
+        _content = fresh.content;
+        _lastUpdated = fresh.lastUpdated;
+        // The old scroll position doesn't count for new text — make the
+        // courier scroll the updated Terms before Accept re-enables.
+        if (contentChanged) _scrolledToEnd = false;
+      });
     } finally {
       _isFetching = false;
     }

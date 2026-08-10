@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 import 'package:fsi_courier_app/core/api/api_client.dart';
 import 'package:fsi_courier_app/core/auth/auth_provider.dart';
 import 'package:fsi_courier_app/core/auth/auth_storage.dart';
+import 'package:fsi_courier_app/core/providers/app_config_provider.dart';
 import 'package:fsi_courier_app/core/providers/delivery_refresh_provider.dart';
 import 'package:fsi_courier_app/core/sync/initial_bootstrap_service.dart';
 import 'package:fsi_courier_app/design_system/design_system.dart';
@@ -106,6 +107,10 @@ class _InitialSyncScreenState extends ConsumerState<InitialSyncScreen> {
 
     // Refresh lists so dashboard mounts with complete data.
     container.read(deliveryRefreshProvider.notifier).increment();
+
+    // Non-blocking — remote feature flags/retention config refresh in the
+    // background; cached/default values are already in effect until it lands.
+    unawaited(container.read(appConfigProvider.notifier).load());
 
     _animationCompleter = Completer<void>();
     setState(() {

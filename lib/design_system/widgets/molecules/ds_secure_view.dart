@@ -21,6 +21,16 @@ class SecureViewManager {
     return _SecureManager.setDeveloperModeOverride(isDeveloper);
   }
 
+  /// Overrides the `SECURE_SCREENSHOTS` dart-define with the value fetched
+  /// from the server's App Configuration (Mobile Content admin dashboard).
+  /// Called once per login after `AppConfigService.refresh()` succeeds — see
+  /// `AppConfigNotifier.load()`. Before the first successful fetch (or if it
+  /// never succeeds, e.g. always-offline devices), the dart-define value
+  /// remains in effect.
+  static void applyRemoteConfig(bool secureScreenshots) {
+    _SecureManager._remoteSecureScreenshots = secureScreenshots;
+  }
+
   /// Whether protection is currently bypassed (debug build, developer mode,
   /// or the `SECURE_SCREENSHOTS` dart-define off). Test-only introspection.
   @visibleForTesting
@@ -37,6 +47,10 @@ class _SecureManager {
   /// When true, all screenshot protection is bypassed at runtime.
   /// Set via [setDeveloperModeOverride] during app init and when toggling developer mode.
   static bool _developerModeOverride = false;
+
+  /// Server-provided override for [kSecureScreenshots]. `null` until the
+  /// first successful `AppConfigService.refresh()` this session.
+  static bool? _remoteSecureScreenshots;
 
   static Future<void> setDeveloperModeOverride(bool isDeveloper) async {
     _developerModeOverride = isDeveloper;
@@ -61,7 +75,9 @@ class _SecureManager {
   }
 
   bool get _bypassProtection =>
-      !kSecureScreenshots || _developerModeOverride || kAppDebugMode;
+      !(_remoteSecureScreenshots ?? kSecureScreenshots) ||
+      _developerModeOverride ||
+      kAppDebugMode;
 
   /// Synchronously claims a reference-count slot if protection is currently
   /// required, and returns whether it did. Callers (see [_SecureViewState])

@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:fsi_courier_app/core/auth/auth_provider.dart';
-import 'package:fsi_courier_app/core/config.dart';
+import 'package:fsi_courier_app/core/providers/app_config_provider.dart';
 import 'package:fsi_courier_app/core/database/database_providers.dart';
 import 'package:fsi_courier_app/core/providers/notifications_provider.dart';
 import 'package:fsi_courier_app/core/providers/update_provider.dart';
@@ -407,7 +407,7 @@ class _DashboardHeaderBarState extends ConsumerState<DashboardHeaderBar> {
       isPersonalized: true,
       title: AppFormatters.greeting(),
       actions: [
-        if (kEnableGlobalSearch)
+        if (ref.watch(appConfigProvider.select((c) => c.enableGlobalSearch)))
           HeaderIconButton(
             icon: Icons.search_rounded,
             onTap: _expand,

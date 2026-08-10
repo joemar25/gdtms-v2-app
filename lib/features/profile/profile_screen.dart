@@ -54,6 +54,7 @@ import 'package:fsi_courier_app/core/settings/app_settings.dart';
 import 'package:fsi_courier_app/core/settings/compact_mode_provider.dart';
 import 'package:fsi_courier_app/core/settings/dashboard_feel_provider.dart';
 import 'package:fsi_courier_app/core/settings/debug_ui_provider.dart';
+import 'package:fsi_courier_app/core/services/developer_access_service.dart';
 import 'package:fsi_courier_app/core/services/profile_service.dart';
 import 'package:fsi_courier_app/core/services/push_notification_service.dart';
 import 'package:fsi_courier_app/core/services/runtime_environment_service.dart';
@@ -383,18 +384,32 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
-  Future<bool> _promptDeveloperPassword() async {
-    if (kDeveloperPassword.trim().isEmpty) {
-      showErrorNotification(
-        context,
-        'Developer password is not configured in dart define.',
-      );
-      return false;
-    }
+  /// Verifies against the server first (`POST /developer-mode/verify`, set
+  /// via the Mobile Content admin dashboard's Developer Access tab); falls
+  /// back to the local `PASSWORD` dart-define when offline or on any server
+  /// error, so the flow still works without connectivity.
+  Future<bool> _verifyDeveloperPassword(String attempt) async {
+    final localFallback =
+        kDeveloperPassword.trim().isNotEmpty &&
+        attempt == kDeveloperPassword.trim();
 
+    if (!ref.read(isOnlineProvider)) return localFallback;
+
+    final result = await ref
+        .read(developerAccessServiceProvider)
+        .verify(attempt);
+    return result ?? localFallback;
+  }
+
+  Future<bool> _promptDeveloperPassword() async {
     bool obscure = true;
     bool isValid = false;
     String enteredPassword = '';
+
+    Future<void> submit(BuildContext dialogContext) async {
+      isValid = await _verifyDeveloperPassword(enteredPassword.trim());
+      if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+    }
 
     await showDialog<void>(
       context: context,
@@ -433,10 +448,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                   ),
                 ),
-                onSubmitted: (_) {
-                  isValid = enteredPassword.trim() == kDeveloperPassword.trim();
-                  Navigator.of(dialogContext).pop();
-                },
+                onSubmitted: (_) => submit(dialogContext),
               ),
               actions: [
                 TextButton(
@@ -454,11 +466,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   style: FilledButton.styleFrom(
                     backgroundColor: DSColors.primary,
                   ),
-                  onPressed: () {
-                    isValid =
-                        enteredPassword.trim() == kDeveloperPassword.trim();
-                    Navigator.of(dialogContext).pop();
-                  },
+                  onPressed: () => submit(dialogContext),
                   child: Text(
                     'Unlock',
                     style: DSTypography.button().copyWith(

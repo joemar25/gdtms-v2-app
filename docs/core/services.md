@@ -49,7 +49,7 @@ Singleton or stateless service classes that perform a focused task.
 - Cache-first access to `GET /app-config` — retention policy and feature flags managed via the web admin's Mobile Content dashboard (App Configuration tab).
 - `current()` — in-memory (already fetched this session) → SharedPreferences cache → hardcoded `ConfigData()` defaults. Never makes a network call.
 - `refresh()` — fetches from the network, updates the cache and in-memory value on success; silently keeps whatever was already cached on any failure (background plumbing, not user-facing content).
-- Not wired to a fetch trigger yet — planned hook point is once-per-login, alongside delivery bootstrap.
+- Wired via `appConfigProvider` (see [providers.md](providers.md)) — `load()` calls `refresh()` once per login from `InitialSyncScreen`, then pushes `enable_global_search` into `app_header_bar.dart` and `secure_screenshots` into `SecureViewManager`.
 
 ---
 
@@ -57,7 +57,7 @@ Singleton or stateless service classes that perform a focused task.
 
 - `verify(password)` — `POST /developer-mode/verify`. Returns `true`/`false` for a definitive server answer, or `null` if the check couldn't complete (offline/server error) — callers own the offline-fallback decision.
 - Replaces comparing against the local `kDeveloperPassword` dart-define: the password now lives server-side (`MobileDeveloperAccess` in the web admin) and can be rotated from the Mobile Content dashboard's Developer Access tab without an app release. The server never returns the password or its hash.
-- Not wired into `profile_screen.dart` yet — that screen still checks `kDeveloperPassword` locally.
+- Wired into `profile_screen.dart`'s `_verifyDeveloperPassword()`: tries the server first when online, falls back to comparing against `kDeveloperPassword` when offline or on any server error (so the flow still works without connectivity) — same fallback shape as the rest of the cache-first services.
 
 ---
 

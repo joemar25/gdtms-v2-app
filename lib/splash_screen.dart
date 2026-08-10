@@ -19,6 +19,7 @@ import 'package:fsi_courier_app/core/config.dart';
 import 'package:fsi_courier_app/core/constants.dart';
 import 'package:fsi_courier_app/core/database/app_database.dart';
 import 'package:fsi_courier_app/core/database/cleanup_service.dart';
+import 'package:fsi_courier_app/core/providers/app_config_provider.dart';
 import 'package:fsi_courier_app/core/services/app_version_service.dart';
 import 'package:fsi_courier_app/core/services/push_notification_service.dart';
 import 'package:fsi_courier_app/core/services/runtime_environment_service.dart';
@@ -30,6 +31,7 @@ import 'package:fsi_courier_app/core/settings/debug_ui_provider.dart';
 import 'package:fsi_courier_app/core/sync/workmanager_setup.dart';
 import 'package:fsi_courier_app/design_system/design_system.dart';
 import 'package:fsi_courier_app/features/auth/widgets/auth_illustration.dart';
+import 'package:fsi_courier_app/features/legal/terms_screen.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -135,6 +137,17 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     try {
       // Developer mode must load before debug-tools gate (release + dev path).
       await RuntimeEnvironmentService.instance.init();
+      // Cache-only — applies the last-fetched server config (e.g.
+      // secure_screenshots) from every app boot, not just after a fresh
+      // login. Safe fully offline; falls back to ConfigData() defaults if
+      // nothing has ever been cached.
+      await ref.read(appConfigProvider.notifier).loadFromCache();
+      // Best-effort background refresh — keeps the Terms & Conditions
+      // re-acceptance gate's cache current (see app_router.dart) without
+      // blocking navigation. Not awaited: a slow/offline network must never
+      // delay splash. See docs/features/legal.md.
+      // ignore: discarded_futures
+      refreshTermsCache(ref.read(apiClientProvider));
       await ref.read(authProvider.notifier).initialize();
       final settings = ref.read(appSettingsProvider);
       final compactMode = await settings.getCompactMode();
