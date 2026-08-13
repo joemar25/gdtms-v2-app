@@ -4,9 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
+import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -18,6 +20,14 @@ class MainActivity : FlutterActivity() {
 
     private var timeChangeSink: EventChannel.EventSink? = null
     private var timeChangeReceiver: BroadcastReceiver? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Enable edge-to-edge display for Android 15 (SDK 35) compatibility.
+        // WindowCompat works on Activity (unlike enableEdgeToEdge() which requires ComponentActivity).
+        // FlutterActivity extends Activity, so this is the correct approach for Flutter apps.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        super.onCreate(savedInstanceState)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

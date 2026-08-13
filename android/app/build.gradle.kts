@@ -22,6 +22,7 @@ android {
     namespace = "itms.fsi.com.ph"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
+    buildToolsVersion = "36.0.0"
 
     signingConfigs {
         create("release") {
@@ -68,6 +69,8 @@ android {
             }
             // Apply Proguard/R8 rules to prevent code stripping in production
             isMinifyEnabled = true
+            // Enable resource shrinking to reduce APK/AAB size (requires isMinifyEnabled = true)
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
