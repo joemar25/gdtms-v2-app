@@ -59,6 +59,8 @@ Key constants:
 | `kImageQuality`           | 70    | JPEG quality for `FlutterImageCompress`       |
 | `kStorageWarningGb`       | 2.0   | Free-storage threshold for the warning banner |
 
+Delivered placement codes are `kPlacementOptions`: `RECEIVED`, `MAILBOX`, `INSERTED_DOOR`, `INSERTED_WINDOW`, `INSERTED_GATE`. `visiblePlacementOptions` decides which of those the update form shows.
+
 ---
 
 ## `app_settings.dart`

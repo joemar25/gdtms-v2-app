@@ -164,6 +164,27 @@ void main() {
       expect(result, true);
     });
 
+    test('returns true when placement is Inserted - Gate', () {
+      final result = DeliveryUpdateHelper.isDirty(
+        recipient: '',
+        note: '',
+        relationship: null,
+        relationshipSpecify: '',
+        reason: null,
+        reasonSpecify: '',
+        accordingTo: '',
+        hasPodPhoto: false,
+        hasSelfiePhoto: false,
+        hasMailpackPhoto: false,
+        hasAdditionalPhotos: false,
+        hasSignature: false,
+        confirmationCode: '',
+        placement: 'INSERTED_GATE',
+      );
+
+      expect(result, true);
+    });
+
     test(
       'returns false when placement is explicitly null (if possible in UI)',
       () {

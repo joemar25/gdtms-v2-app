@@ -149,6 +149,20 @@ the delivery from the server (`_refreshDeliveryFromServer`) so the local
 `required_confirmation_code` flag is current and the courier can re-open the update screen and
 re-enter the code.
 
+### Placement type
+
+`kPlacementOptions` is the catalog the delivered form sends as `placement_type`:
+`RECEIVED`, `MAILBOX`, `INSERTED_DOOR`, `INSERTED_WINDOW`, `INSERTED_GATE`.
+The selected `value` is queued as-is and the sync PATCH forwards that payload.
+Default stays `RECEIVED`. Recipient and relationship stay required for every
+delivered placement, including Inserted - Gate.
+
+`visiblePlacementOptions` filters the catalog:
+
+- `allowed_placement_types` non-null: exact match against that list. A
+  Received-only account therefore does not offer Inserted - Gate.
+- null: every option, except `MAILBOX` when `mail_type` is `EXPRESS`.
+
 ### Operational Rules
 
 -   **Connectivity Agnostic**: The ability to update a delivery is governed strictly by its **Status** and **Eligibility**, NOT by real-time connectivity. If an item is "available to update" (e.g., FOR_DELIVERY), the courier can process it even in a complete dead zone.

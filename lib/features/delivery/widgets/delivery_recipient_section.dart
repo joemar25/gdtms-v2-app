@@ -84,16 +84,10 @@ class DeliveryRecipientSection extends StatelessWidget {
   Widget build(BuildContext context) {
     const fieldGap = DSSpacing.hMd;
 
-    // Filter placement options based on server-defined restriction or defaults.
-    final filteredPlacementOptions = kPlacementOptions.where((e) {
-      // Server-defined restriction takes priority.
-      if (allowedPlacementTypes != null) {
-        return allowedPlacementTypes!.contains(e['value']);
-      }
-      // Fallback: EXPRESS → hide MAILBOX.
-      if (isExpress && e['value'] == 'MAILBOX') return false;
-      return true;
-    }).toList();
+    final filteredPlacementOptions = visiblePlacementOptions(
+      allowedPlacementTypes: allowedPlacementTypes,
+      isExpress: isExpress,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

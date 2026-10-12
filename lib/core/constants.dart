@@ -347,12 +347,37 @@ const List<Map<String, String>> kRelationshipOptions = [
   // {'value': 'OTHERS', 'label': 'OTHERS — Please Specify'},
 ];
 
+/// Delivered placement codes sent as `placement_type`.
+///
+/// `value` is the stored API code and must stay uppercase. The server keeps
+/// these spellings as submitted. [visiblePlacementOptions] applies the client
+/// allow-list and the Express mailbox exception.
 const List<Map<String, String>> kPlacementOptions = [
   {'value': 'RECEIVED', 'label': 'Received'},
   {'value': 'MAILBOX', 'label': 'Mailbox'},
   {'value': 'INSERTED_DOOR', 'label': 'Inserted - Door'},
   {'value': 'INSERTED_WINDOW', 'label': 'Inserted - Window'},
+  {'value': 'INSERTED_GATE', 'label': 'Inserted - Gate'},
 ];
+
+/// Placement choices shown on the delivered form.
+///
+/// A non-null [allowedPlacementTypes] list is an exact allow-list from the
+/// server. Null means every compiled option, except `MAILBOX` on Express.
+List<Map<String, String>> visiblePlacementOptions({
+  List<String>? allowedPlacementTypes,
+  required bool isExpress,
+}) {
+  return kPlacementOptions.where((option) {
+    if (allowedPlacementTypes != null) {
+      return allowedPlacementTypes.contains(option['value']);
+    }
+    if (isExpress && option['value'] == 'MAILBOX') {
+      return false;
+    }
+    return true;
+  }).toList();
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MISC

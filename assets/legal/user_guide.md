@@ -86,7 +86,7 @@ When you hand over a package to a customer, select this status. You must satisfy
 
 - **Recipient Name**: Type in the exact name of the person who physically took the package.
 - **Recipient Relationship**: Tap to select how they are related to the addressee: **OWNER, SPOUSE, SIBLING, PARENT, CHILD, HOUSEHOLD_HELP, CO_WORKER, SECURITY_GUARD, or OTHERS**. If you choose **OTHERS**, you are required to type in their exact relationship in the field below.
-- **Placement Type**: Choose where the parcel was left: **RECEIVED** (directly handed over), **MAILBOX, INSERTED_DOOR, or INSERTED_WINDOW**.
+- **Placement Type**: Choose where the parcel was left: **RECEIVED** (directly handed over), **MAILBOX**, **INSERTED_DOOR**, **INSERTED_WINDOW**, or **INSERTED_GATE**. If the account limits placements, only those choices are shown. Express deliveries hide Mailbox unless the account allows it.
 - **Required Photos**: You must capture two separate photos using your phone's camera:
 - **POD Photo**: A clear photo of the package at the placement spot.
 - **Selfie Photo**: A quick selfie showing you at the delivery location.
