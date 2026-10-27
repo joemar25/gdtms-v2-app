@@ -118,3 +118,4 @@ Sent to the report-issue endpoint. Includes:
 - `description` — free-text from the courier.
 - `deviceInfo` — OS version, app version, free storage.
 - `deliveryBarcode` — optional, if the issue is delivery-specific.
+- Each `BugReportLog` serializes optional `detail` and `barcode` values, preserving diagnostic context from the local error log. Its `created_at` timestamp is in milliseconds.

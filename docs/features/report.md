@@ -23,7 +23,7 @@ Lets the courier submit a bug report or operational issue to the backend.
 
 ## Flow
 
-1. Courier fills in summary (required), selects type and severity, and optionally adds description.
+1. Courier fills in summary (required), selects type and severity, and optionally adds description. Submission runs form validation; blank or whitespace-only summaries stay on the form and do not call the API.
 2. Device info (model, OS version, device ID, app version) is collected via `DeviceInfoService`.
 3. Recent error logs (up to 50) are optionally attached if "Include diagnostic logs" is checked.
 4. Calls `ReportService.submit(BugReportPayload)` to POST `/courier/reports`.

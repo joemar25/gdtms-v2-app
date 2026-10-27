@@ -104,6 +104,7 @@ Call this wherever a catch block needs to record something reviewable in the err
 
 - `submit(BugReportPayload)` — POST to the report endpoint.
 - Called from `ReportIssueScreen`.
+- Diagnostic attachments preserve each stored log entry's detail and barcode alongside its message, level, context, and timestamp.
 
 ---
 

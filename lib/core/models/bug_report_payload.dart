@@ -7,6 +7,8 @@ class BugReportLog {
     required this.context,
     required this.message,
     required this.createdAt,
+    this.detail,
+    this.barcode,
   });
 
   /// "ERROR" or "INFO"
@@ -18,7 +20,10 @@ class BugReportLog {
   /// Log message
   final String message;
 
-  /// UNIX_TIMESTAMP
+  final String? detail;
+  final String? barcode;
+
+  /// Unix timestamp in milliseconds.
   final int createdAt;
 
   Map<String, dynamic> toJson() {
@@ -27,6 +32,8 @@ class BugReportLog {
       'context': context,
       'message': message,
       'created_at': createdAt,
+      if (detail != null) 'detail': detail,
+      if (barcode != null) 'barcode': barcode,
     };
   }
 }

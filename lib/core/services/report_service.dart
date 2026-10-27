@@ -64,6 +64,8 @@ class ReportService {
                     level: e.level,
                     context: e.context,
                     message: e.message,
+                    detail: e.detail,
+                    barcode: e.barcode,
                     createdAt: e.createdAt.millisecondsSinceEpoch,
                   ),
                 )
