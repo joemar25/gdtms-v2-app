@@ -447,6 +447,7 @@
     "title": "Kasaysayan",
     "actions": {
       "sync_now": "I-sync Ngayon",
+      "retry_all_failed": "Subukang Muli ang Lahat ng Nabigo",
       "syncing": "Nag-si-sync…",
       "reload": "I-reload"
     },

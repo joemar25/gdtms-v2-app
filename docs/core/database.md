@@ -89,3 +89,14 @@ Write-only from normal app code; read by `ErrorLogsScreen`.
 - `insert(ErrorLog)` — called by `ErrorLogService`.
 - `getAll()` → paginated list for the error-log screen.
 - `deleteAll()` — user-triggered clear from the error-log screen.
+
+## Sync recovery and retention
+
+On the first foreground database open, `processing` operations are reset to
+`pending` with their last-attempt timestamp cleared. Background WorkManager opens
+with `recoverInterrupted: false` to preserve foreground work in progress.
+Manual retry resets attempts and timestamps while keeping IDs and payloads.
+Local-delivery cleanup excludes legacy `error` entries as well as pending,
+processing, failed, and conflict operations. Unacknowledged media stays on disk.
+
+Retained legacy `UPDATE_STATUS` rows marked synced with `Resolved:` errors are requeued for durable acknowledgement on foreground open. Already-cleared data cannot be reconstructed.

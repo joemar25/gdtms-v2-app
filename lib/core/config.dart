@@ -63,7 +63,7 @@ const String kAwsBucket = String.fromEnvironment(
 ///
 /// Set via --dart-define=FIREBASE_API_KEY_WEB at build/run time.
 const String firebaseApiKeyWeb = String.fromEnvironment(
-  'FIREBASE_API_KEY_WEB',
+  'FIREBASE_API_KEY_WEB', 
   defaultValue: '',
 );
 

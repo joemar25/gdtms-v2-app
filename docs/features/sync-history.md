@@ -63,3 +63,12 @@ Architecture: [../architecture/system-map.md](../architecture/system-map.md),
 
 - This screen was previously named "Sync". It is now "History" throughout the UI and dashboard card.
 - Retention window is set in Profile → Preferences (1, 3, or 5 days). `CleanupService` enforces it.
+
+## Retry and acknowledged outcomes
+
+Retry appears for failed/error/conflict entries only while online and idle.
+Connectivity is checked again by the notifier after confirmation. Retry All Failed
+resets exhausted failed/error entries for the signed-in courier. Neither action
+changes the original operation ID. Acknowledged voided events show “Saved as voided
+history; web status preserved.” in the entry details. Unacknowledged delivery
+conflicts stay actionable and cannot be dismissed as successfully synced.

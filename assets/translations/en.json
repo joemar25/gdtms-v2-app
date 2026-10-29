@@ -447,6 +447,7 @@
     "title": "History",
     "actions": {
       "sync_now": "Sync Now",
+      "retry_all_failed": "Retry All Failed",
       "syncing": "Syncing…",
       "reload": "Reload"
     },

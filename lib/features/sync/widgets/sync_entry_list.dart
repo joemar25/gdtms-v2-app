@@ -5,6 +5,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:fsi_courier_app/core/models/local_delivery.dart';
 import 'package:fsi_courier_app/core/models/sync_operation.dart';
 import 'package:fsi_courier_app/core/providers/sync_provider.dart';
+import 'package:fsi_courier_app/core/providers/connectivity_provider.dart';
 import 'package:fsi_courier_app/core/settings/debug_ui_provider.dart';
 import 'package:fsi_courier_app/shared/widgets/confirmation_dialog.dart';
 import 'package:fsi_courier_app/design_system/design_system.dart';
@@ -67,6 +68,7 @@ class SyncEntryList extends ConsumerWidget {
       failedDeliveryCountsProvider,
     );
     final showDebugUi = ref.watch(showDebugUiProvider);
+    final canRetry = ref.watch(isOnlineProvider) && !syncState.isSyncing;
 
     final entries = _collapseBagsakanEntries(syncState.entries);
 
@@ -91,7 +93,11 @@ class SyncEntryList extends ConsumerWidget {
                 isSyncing:
                     syncState.isSyncing &&
                     syncState.currentBarcode == entry.barcode,
-                onRetry: (entry.status == 'error' || entry.status == 'failed')
+                onRetry:
+                    canRetry &&
+                        (entry.status == 'error' ||
+                            entry.status == 'failed' ||
+                            entry.status == 'conflict')
                     ? () async {
                         final confirmed = await ConfirmationDialog.show(
                           context,
@@ -106,7 +112,10 @@ class SyncEntryList extends ConsumerWidget {
                         }
                       }
                     : null,
-                onDismiss: (entry.status == 'conflict' && showDebugUi)
+                onDismiss:
+                    (entry.status == 'conflict' &&
+                        showDebugUi &&
+                        entry.barcode.startsWith('BAGSAKAN_'))
                     ? () async {
                         final confirmed = await ConfirmationDialog.show(
                           context,
@@ -123,7 +132,10 @@ class SyncEntryList extends ConsumerWidget {
                       }
                     : null,
                 onLongPress:
-                    (entry.status == 'error' || entry.status == 'failed')
+                    canRetry &&
+                        (entry.status == 'error' ||
+                            entry.status == 'failed' ||
+                            entry.status == 'conflict')
                     ? () async {
                         final confirmed = await ConfirmationDialog.show(
                           context,

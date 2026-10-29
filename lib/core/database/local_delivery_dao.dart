@@ -1172,7 +1172,7 @@ class LocalDeliveryDao {
       "AND updated_at < ? "
       "AND barcode NOT IN ("
       "  SELECT DISTINCT barcode FROM sync_operations "
-      "  WHERE status IN ('pending', 'processing', 'failed', 'conflict')"
+      "  WHERE status IN ('pending', 'processing', 'failed', 'error', 'conflict')"
       ")",
       [cutoff],
     );
@@ -1190,7 +1190,7 @@ class LocalDeliveryDao {
       "WHERE rts_verification_status COLLATE NOCASE IN ('verified_with_pay', 'verified_no_pay') "
       "AND barcode NOT IN ("
       "  SELECT DISTINCT barcode FROM sync_operations "
-      "  WHERE status IN ('pending', 'processing', 'failed', 'conflict')"
+      "  WHERE status IN ('pending', 'processing', 'failed', 'error', 'conflict')"
       ")",
     );
   }

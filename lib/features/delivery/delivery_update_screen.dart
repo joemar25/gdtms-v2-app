@@ -629,6 +629,8 @@ class _DeliveryUpdateScreenState extends ConsumerState<DeliveryUpdateScreen> {
     final payload = <String, dynamic>{
       'delivery_status': _status.toUpperCase(),
       'transaction_at': transactionAt,
+      if (_delivery['updated_at'] != null)
+        'sync_base_updated_at': _delivery['updated_at'],
     };
     final List<String> notes = [];
     if (_note.text.trim().isNotEmpty) notes.add(_note.text.trim());

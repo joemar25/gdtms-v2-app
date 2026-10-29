@@ -14,7 +14,9 @@ void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     try {
       // 1. Initialize SQLite
-      await AppDatabase.getInstance();
+      // A foreground flush may still be processing operations. Only the main
+      // app's first database open recovers work interrupted by process death.
+      await AppDatabase.getInstance(recoverInterrupted: false);
 
       // 2. Initialize Auth Storage
       final authStorage = AuthStorage();

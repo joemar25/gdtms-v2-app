@@ -162,6 +162,17 @@ class _SyncHeaderState extends ConsumerState<SyncHeader> {
             isOnline: widget.connectionStatus == ConnectionStatus.online,
           ),
         ),
+        if (widget.connectionStatus == ConnectionStatus.online &&
+            syncState.entries.any(
+              (entry) => entry.status == 'failed' || entry.status == 'error',
+            ))
+          TextButton.icon(
+            onPressed: syncState.isSyncing
+                ? null
+                : () => ref.read(syncManagerProvider.notifier).retryAllFailed(),
+            icon: const Icon(Icons.refresh_rounded),
+            label: Text('sync.actions.retry_all_failed'.tr()),
+          ),
       ],
     );
   }

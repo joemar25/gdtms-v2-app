@@ -83,7 +83,7 @@ class AutoSyncCoordinator {
     if (_ref.read(authProvider).isAuthenticated &&
         _ref.read(isOnlineProvider)) {
       _maybeTriggerSync(reason: 'startup');
-      _locationPing.start(_sendLocationPing);
+      _startPeriodicSync();
       _ref.read(notificationsProvider.notifier).loadUnreadCount();
       PushNotificationService.instance.init(_ref.read(apiClientProvider));
     }
@@ -143,7 +143,7 @@ class AutoSyncCoordinator {
     _maybeTriggerSync(reason: 'app_resume');
     if (_ref.read(isOnlineProvider) &&
         _ref.read(authProvider).isAuthenticated) {
-      _locationPing.start(_sendLocationPing);
+      _startPeriodicSync();
     }
   }
 

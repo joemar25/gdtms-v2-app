@@ -34,7 +34,7 @@ class SyncOperationsDao {
       'sync_operations',
       where:
           "courier_id = ? "
-          "AND status IN ('pending', 'failed') "
+          "AND status IN ('pending', 'failed', 'error') "
           "AND retry_count < 10 "
           "AND (last_attempt_at IS NULL OR last_attempt_at + ("
           "  CASE retry_count "
@@ -122,6 +122,23 @@ class SyncOperationsDao {
     );
   }
 
+  /// Looks up source acknowledgement before propagating a Bagsakan outcome.
+  Future<SyncOperation?> getLatestDeliveryUpdate(
+    String courierId,
+    String barcode,
+  ) async {
+    final db = await _db;
+    final rows = await db.query(
+      'sync_operations',
+      where:
+          "courier_id = ? AND barcode = ? AND operation_type = 'UPDATE_STATUS'",
+      whereArgs: [courierId, barcode],
+      orderBy: 'created_at DESC, rowid DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : SyncOperation.fromDb(rows.first);
+  }
+
   /// Returns all operations for the UI.
   Future<List<SyncOperation>> getAll(String courierId) async {
     final db = await _db;
@@ -145,24 +162,54 @@ class SyncOperationsDao {
   }
 
   /// Resets a specific operation back to pending status.
-  Future<void> resetToPending(String id) async {
+  Future<void> resetToPending(String id, {String? courierId}) async {
     final db = await _db;
     await db.update(
       'sync_operations',
-      {'status': 'pending', 'retry_count': 0, 'last_error': null},
-      where: 'id = ?',
-      whereArgs: [id],
+      {
+        'status': 'pending',
+        'retry_count': 0,
+        'last_error': null,
+        'last_attempt_at': null,
+      },
+      where: 'id = ?${courierId == null ? '' : ' AND courier_id = ?'}',
+      whereArgs: [id, ?courierId],
     );
   }
 
   /// Resets all operations for a specific barcode back to pending status.
-  Future<void> resetToPendingByBarcode(String barcode) async {
+  Future<void> resetToPendingByBarcode(
+    String barcode, {
+    String? courierId,
+  }) async {
     final db = await _db;
     await db.update(
       'sync_operations',
-      {'status': 'pending', 'retry_count': 0, 'last_error': null},
-      where: "barcode = ? AND status IN ('failed', 'error', 'conflict')",
-      whereArgs: [barcode],
+      {
+        'status': 'pending',
+        'retry_count': 0,
+        'last_error': null,
+        'last_attempt_at': null,
+      },
+      where:
+          "barcode = ? AND status IN ('failed', 'error', 'conflict')${courierId == null ? '' : ' AND courier_id = ?'}",
+      whereArgs: [barcode, ?courierId],
+    );
+  }
+
+  /// Allows a courier to retry exhausted failures without changing operation IDs.
+  Future<void> resetAllFailed(String courierId) async {
+    final db = await _db;
+    await db.update(
+      'sync_operations',
+      {
+        'status': 'pending',
+        'retry_count': 0,
+        'last_error': null,
+        'last_attempt_at': null,
+      },
+      where: "courier_id = ? AND status IN ('failed', 'error')",
+      whereArgs: [courierId],
     );
   }
 

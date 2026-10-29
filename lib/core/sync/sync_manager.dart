@@ -303,7 +303,7 @@ class SyncManagerNotifier extends Notifier<SyncState> {
     final bagsakanIdRemap = <int, int>{};
 
     for (final entry in pending) {
-      if (_disposed) break;
+      if (_disposed || !ref.read(isOnlineProvider)) break;
 
       final String opLabel = switch (entry.operationType) {
         'CREATE_BAGSAKAN' => 'Creating bagsakan group...',
@@ -395,6 +395,31 @@ class SyncManagerNotifier extends Notifier<SyncState> {
               );
               continue;
             }
+            final source = await ref
+                .read(syncOperationsDaoProvider)
+                .getLatestDeliveryUpdate(courierId, sourceBarcode);
+            final receipt = source?.payload['_sync_receipt'];
+            if (payload['_source_voided'] == true ||
+                (receipt is Map && receipt['outcome'] == 'voided')) {
+              const message =
+                  'Source update saved as voided history. Review the group on the web before submitting.';
+              await ref
+                  .read(syncOperationsDaoProvider)
+                  .updateStatus(
+                    entry.id,
+                    'conflict',
+                    lastError: message,
+                    payloadJson: jsonEncode({
+                      ...payload,
+                      '_source_voided': true,
+                    }),
+                  );
+              state = state.copyWith(
+                processed: state.processed + 1,
+                lastMessage: message,
+              );
+              continue;
+            }
           }
         }
 
@@ -408,6 +433,9 @@ class SyncManagerNotifier extends Notifier<SyncState> {
                   'Uploading media for ${entry.barcode} (${pendingMedia.length} file${pendingMedia.length == 1 ? '' : 's'})…',
             );
             final uploadedImages = <Map<String, dynamic>>[];
+            final uploadedMedia = Map<String, dynamic>.from(
+              payload['_uploaded_media'] as Map? ?? const {},
+            );
             final api = ref.read(apiClientProvider);
 
             debugPrint(
@@ -418,6 +446,7 @@ class SyncManagerNotifier extends Notifier<SyncState> {
             int failedCount = 0;
             final uploadErrors = <String>[];
             for (final kv in pendingMedia.entries) {
+              if (uploadedMedia.containsKey(kv.key)) continue;
               // Strip only trailing numeric suffixes (e.g., pod_1 -> pod,
               // selfie_2 -> selfie) while preserving compound types like
               // recipient_signature. split('_').first would wrongly reduce
@@ -483,6 +512,7 @@ class SyncManagerNotifier extends Notifier<SyncState> {
                         ?.toString();
 
                 if (url != null && url.isNotEmpty) {
+                  uploadedMedia[kv.key] = url;
                   debugPrint('[SYNC] $baseType uploaded → $url');
                   uploadedCount++;
                   if (baseType == 'signature') {
@@ -543,28 +573,30 @@ class SyncManagerNotifier extends Notifier<SyncState> {
               ];
               payload['delivery_images'] = merged;
               debugPrint(
-                '[SYNC] delivery_images payload: '
-                '${merged.map((e) => '{file:${(e['file'] as String?)?.substring(0, 40)}..., type:${e['type']}}').join(', ')}',
+                '[SYNC] ${merged.length} proof images ready for ${entry.barcode}',
               );
             }
 
-            final hasSignature = payload.containsKey('recipient_signature');
-            final hasUploadedImages = uploadedImages.isNotEmpty;
-            final anyUploaded = hasSignature || hasUploadedImages;
+            // Keep successful uploads across retries so a lost PATCH response
+            // replays exactly the same payload and never uploads duplicate proof.
+            payload['_uploaded_media'] = uploadedMedia;
+            await ref
+                .read(syncOperationsDaoProvider)
+                .updateStatus(
+                  entry.id,
+                  'processing',
+                  payloadJson: jsonEncode(payload),
+                );
 
-            // If there were pending media items but NONE produced an uploaded
-            // result (no delivery_images, no signature, no profile picture URL),
-            // mark the operation as failed and retry.
-            // Partial success (some images uploaded, some failed) is allowed —
-            // we proceed with the PATCH so the delivery status is updated even
-            // if a photo was temporarily unavailable.
-            if (pendingMedia.isNotEmpty && !anyUploaded) {
+            // Every captured file must reach the server before acknowledging
+            // this operation. Partial proof uploads remain queued for retry.
+            if (failedCount > 0) {
               final newRetryCount = entry.retryCount + 1;
               final mediaError = uploadErrors.isNotEmpty
                   ? uploadErrors.join(' | ')
                   : 'Media upload failed \u2014 no proof photos could be uploaded.';
               debugPrint(
-                '[SYNC] ALL media uploads failed for ${entry.barcode} '
+                '[SYNC] Media upload incomplete for ${entry.barcode} '
                 '(${pendingMedia.length} files) — marking failed, will retry.',
               );
               await ref
@@ -605,7 +637,11 @@ class SyncManagerNotifier extends Notifier<SyncState> {
             final api = ref.read(apiClientProvider);
             final ApiResult<Map<String, dynamic>> res;
 
-            final headers = {'X-Request-ID': entry.id};
+            final headers = {
+              'X-Request-ID': entry.id,
+              if (!entry.barcode.startsWith('BAGSAKAN_'))
+                'X-Sync-Receipt': 'required',
+            };
 
             if (entry.operationType == 'CREATE_BAGSAKAN') {
               res = await api.post<Map<String, dynamic>>(
@@ -701,6 +737,18 @@ class SyncManagerNotifier extends Notifier<SyncState> {
 
         if (result is ApiSuccess<Map<String, dynamic>>) {
           final now = DateTime.now().millisecondsSinceEpoch;
+          final receipt = result.data['sync_receipt'];
+          if (!entry.barcode.startsWith('BAGSAKAN_') &&
+              (receipt is! Map ||
+                  receipt['operation_id'] != entry.id ||
+                  receipt['barcode'] != entry.barcode ||
+                  receipt['timeline_id'] is! num ||
+                  (receipt['timeline_id'] as num) <= 0 ||
+                  !const ['applied', 'voided'].contains(receipt['outcome']))) {
+            throw StateError(
+              'Server did not acknowledge durable storage of this mobile update.',
+            );
+          }
 
           if (entry.operationType == 'CREATE_BAGSAKAN') {
             final localGroupId = (payload['id'] as num?)?.toInt();
@@ -733,7 +781,17 @@ class SyncManagerNotifier extends Notifier<SyncState> {
 
           await ref
               .read(syncOperationsDaoProvider)
-              .updateStatus(entry.id, 'synced', lastAttemptAt: now);
+              .updateStatus(
+                entry.id,
+                'synced',
+                lastAttemptAt: now,
+                lastError: receipt is Map && receipt['outcome'] == 'voided'
+                    ? 'Saved as voided history; web status preserved.'
+                    : 'Applied on server.',
+                payloadJson: !entry.barcode.startsWith('BAGSAKAN_')
+                    ? jsonEncode({...payload, '_sync_receipt': receipt})
+                    : null,
+              );
           // Advance the sync anchor so any future submission whose device
           // clock is behind this moment is rejected as a backdated update.
           unawaited(TimeValidationService.instance.recordSyncAnchor());
@@ -779,7 +837,8 @@ class SyncManagerNotifier extends Notifier<SyncState> {
             result is ApiBadRequest<Map<String, dynamic>> ||
             result is ApiValidationError<Map<String, dynamic>> ||
             result is ApiNotFound<Map<String, dynamic>>) {
-          // Terminal conflicts/errors from server -> abandon retry, mark as conflict or resolve automatically
+          // Delivery rejections remain actionable until durably acknowledged.
+          // Legacy auto-resolution below applies only to Bagsakan operations.
           final errorMsg = _errorMessage(result);
 
           // API v2.7: machine-readable code takes precedence over string matching.
@@ -852,14 +911,15 @@ class SyncManagerNotifier extends Notifier<SyncState> {
               responseCode == 'BAGSAKAN_ALREADY_SUBMITTED';
 
           final shouldAutoResolve =
-              isImmutableStop ||
-              isDeliveredImmutableLegacy ||
-              isSameStatusTransitionCode ||
-              isDuplicateRequestCode ||
-              isMaxAttemptsReached ||
-              isAlreadyDeleted ||
-              isOrphanedDelivery ||
-              isAlreadySubmitted;
+              entry.barcode.startsWith('BAGSAKAN_') &&
+              (isImmutableStop ||
+                  isDeliveredImmutableLegacy ||
+                  isSameStatusTransitionCode ||
+                  isDuplicateRequestCode ||
+                  isMaxAttemptsReached ||
+                  isAlreadyDeleted ||
+                  isOrphanedDelivery ||
+                  isAlreadySubmitted);
 
           if (shouldAutoResolve) {
             final now = DateTime.now().millisecondsSinceEpoch;
@@ -1060,6 +1120,9 @@ class SyncManagerNotifier extends Notifier<SyncState> {
     if (!_disposed && successCount > 0) {
       ref.read(deliveryRefreshProvider.notifier).increment();
     }
+    // Continue beyond the DAO's five-item batch. Backoff excludes failed work
+    // from the next pass; the flush cap still bounds dependent-operation loops.
+    if (pending.length >= 5) _pendingRerun = true;
 
     // Run cleanup after every sync cycle (non-blocking concern).
     // Import is deferred at runtime to avoid circular reference at parse time.
@@ -1102,15 +1165,33 @@ class SyncManagerNotifier extends Notifier<SyncState> {
   /// Resets a single [failed] entry back to [pending] and immediately
   /// processes the queue. Intended for manual retry from the Sync screen.
   Future<void> retrySingle(String id) async {
-    await ref.read(syncOperationsDaoProvider).resetToPending(id);
+    if (!ref.read(isOnlineProvider) || state.isSyncing) return;
+    final courierId = ref.read(authProvider).courier?['id']?.toString();
+    if (courierId == null) return;
+    await ref
+        .read(syncOperationsDaoProvider)
+        .resetToPending(id, courierId: courierId);
     await requestFlush(reason: 'retry_single', awaitIdle: true);
   }
 
   /// Resets failed entries for a specific barcode back to [pending] and immediately
   /// processes the queue. Intended for manual retry from the Error Logs screen.
   Future<void> retryByBarcode(String barcode) async {
-    await ref.read(syncOperationsDaoProvider).resetToPendingByBarcode(barcode);
+    if (!ref.read(isOnlineProvider) || state.isSyncing) return;
+    final courierId = ref.read(authProvider).courier?['id']?.toString();
+    if (courierId == null) return;
+    await ref
+        .read(syncOperationsDaoProvider)
+        .resetToPendingByBarcode(barcode, courierId: courierId);
     await requestFlush(reason: 'retry_by_barcode', awaitIdle: true);
+  }
+
+  Future<void> retryAllFailed() async {
+    if (!ref.read(isOnlineProvider) || state.isSyncing) return;
+    final courierId = ref.read(authProvider).courier?['id']?.toString();
+    if (courierId == null) return;
+    await ref.read(syncOperationsDaoProvider).resetAllFailed(courierId);
+    await requestFlush(reason: 'retry_all_failed', awaitIdle: true);
   }
 
   /// Clears all failed entries (and their media files) then refreshes the list.
@@ -1144,6 +1225,9 @@ class SyncManagerNotifier extends Notifier<SyncState> {
       whereArgs: [id],
     );
     final barcode = rows.isNotEmpty ? rows.first['barcode'] as String? : null;
+
+    // Delivery evidence requires a durable receipt, even when debug UI is on.
+    if (barcode != null && !barcode.startsWith('BAGSAKAN_')) return;
 
     await ref
         .read(syncOperationsDaoProvider)

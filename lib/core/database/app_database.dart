@@ -25,14 +25,14 @@ class AppDatabase {
   static String? debugDatabasePath;
 
   /// Returns the open database, initializing it on first call.
-  static Future<Database> getInstance() async {
+  static Future<Database> getInstance({bool recoverInterrupted = true}) async {
     if (_instance != null && _instance!.isOpen) return _instance!;
 
     // Case 1: An initialization is already in progress, wait for it.
     if (_openFuture != null) return await _openFuture!;
 
     // Case 2: No initialization in progress, start one.
-    _openFuture = _open();
+    _openFuture = _open(recoverInterrupted: recoverInterrupted);
     try {
       _instance = await _openFuture;
       return _instance!;
@@ -53,7 +53,7 @@ class AppDatabase {
     }
   }
 
-  static Future<Database> _open() async {
+  static Future<Database> _open({required bool recoverInterrupted}) async {
     final path =
         debugDatabasePath ?? p.join(await getDatabasesPath(), 'fsi_courier.db');
     final db = await openDatabase(
@@ -66,6 +66,23 @@ class AppDatabase {
     // Running PRAGMAs here — after openDatabase() returns a live handle — is
     // the only reliable way to apply connection-level tuning.
     await _applyPragmas(db);
+    // This runs once per database open, before any flush can start. A previous
+    // process may have died after sending a request but before storing its receipt.
+    if (recoverInterrupted) {
+      await db.rawUpdate(
+        "UPDATE sync_operations SET status = 'pending', last_attempt_at = NULL "
+        "WHERE status = 'processing'",
+      );
+      // Older app versions treated rejected delivery updates as synced. Requeue
+      // retained evidence once; only a durable receipt may complete it now.
+      await db.rawUpdate(
+        "UPDATE sync_operations SET status = 'pending', retry_count = 0, "
+        "last_attempt_at = NULL, last_error = 'Awaiting server history acknowledgement' "
+        "WHERE status = 'synced' AND operation_type = 'UPDATE_STATUS' "
+        "AND barcode NOT LIKE 'BAGSAKAN_%' AND last_error LIKE 'Resolved:%' "
+        "AND payload_json IS NOT NULL AND payload_json != '{}'",
+      );
+    }
     return db;
   }
 

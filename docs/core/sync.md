@@ -39,14 +39,14 @@
 1. Read next `pending` row from `delivery_update_queue`.
 2. Mark row as `processing` in `sync_operations`.
 3. Upload any `_pending_media` images (base64 → multipart or S3 PUT).
-4. **Guard**: if **all** media uploads fail, do not mark the sync as success — leave as `failed`.
+4. **Guard**: if **any** media upload fails, do not mark the sync as success — leave as `failed`.
 5. PATCH `/deliveries/{barcode}` with the update payload + uploaded media URLs.
-6. On HTTP 2xx: mark `sync_operations` row as `synced`, update `local_deliveries.status`.
+6. On HTTP 2xx with a matching durable `sync_receipt`: mark `sync_operations` as `synced` and reconcile the authoritative delivery. The receipt must match the operation ID and barcode, contain a timeline ID, and identify `applied` or `voided`. A missing receipt remains failed.
 7. On failure: mark as `failed`, store error message.
 
 ### Key rule
 
-Never mark a delivery sync as complete when all media uploads failed. The guard is in `sync_manager.dart` — do not remove it.
+Never mark a delivery sync as complete until every captured media file has uploaded and the server acknowledges the event. Successful upload URLs are persisted in `_uploaded_media` so retries keep the same request payload. The guard is in `sync_manager.dart` — do not remove it.
 
 ### Coalesced flush (`requestFlush`) — A8
 
@@ -149,3 +149,43 @@ Runs bootstrap-style pull when the device has network (WorkManager constraint). 
 | [../entry-points.md](../entry-points.md) | Auto-sync triggers |
 | [../core/providers.md](../core/providers.md) | Online gate + refresh |
 | [../features/sync-history.md](../features/sync-history.md) | Sync UI |
+
+### Durable receipts and conflict history
+
+Individual delivery PATCH requests send the permanent queue ID in `X-Request-ID`
+and `X-Sync-Receipt: required`. Deploy the web receipt migration and API before
+releasing this mobile version. Group operations retain their existing contract.
+
+The server stores each accepted receipt and timeline event atomically. A newer
+web update, immutable outcome, same-status event, or exhausted attempt is retained
+as a voided mobile event without changing the active web outcome. Replays return
+the original receipt and current delivery data. Validation and authorization
+errors remain unresolved; delivery conflicts cannot be dismissed as synced.
+
+Five-item batches continue within the existing bounded flush loop. Backoff and
+the ten-attempt automatic limit remain; online manual retry resets the attempt
+count and timestamp without replacing operation IDs. On first foreground database
+open, interrupted `processing` rows return to `pending`. The WorkManager isolate
+skips this recovery so it cannot reset a live foreground flush.
+
+On foreground database open, retained legacy UPDATE_STATUS entries marked synced
+with a `Resolved:` message return to pending for acknowledgement. Their IDs and
+payloads are preserved. Already-cleared payloads or media cannot be reconstructed;
+missing proof remains actionable. This requeues local evidence and does not rewrite
+production history. No deployment is performed by this change.
+
+A Bagsakan submit whose source operation was acknowledged as voided stays in conflict for web review. It cannot propagate a different authoritative source status to the remaining group deliveries. Receipt metadata is retained in the local operation payload. The group keeps its review flag even after the source history expires.
+
+### Supporting couriers on older app releases
+
+Receipt handling is explicitly opt-in through `X-Sync-Receipt: required`.
+`X-Request-ID` alone stays on the original legacy handler, including its response
+codes, existing cache keys, and 24-hour duplicate response. This lets an old app
+retry with reuploaded photo URLs without entering strict payload-hash validation.
+Old clients also work before the receipt table is installed. The new client must
+still receive both the migration and receipt-capable API before release.
+
+Old releases keep their existing retry behavior; they do not gain durable receipt
+or voided-conflict archival guarantees from this compatibility route. Do not force
+an immediate app update or clear caches during a mixed-version rollout. Upgrade
+couriers gradually; retained local rejections are recovered by the new app.

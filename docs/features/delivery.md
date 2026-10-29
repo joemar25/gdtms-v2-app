@@ -187,3 +187,5 @@ Full-screen signature pad. Returns a `Uint8List` PNG to the caller. Integrated v
 | `delivery_recipient_cards.dart` | Recipient name, address, contact display cards |
 | `delivery_signature_field.dart` | Signature preview + capture trigger |
 | `searchable_selection_sheet.dart` | Bottom sheet for selecting delivery status or reason |
+
+The offline payload includes `sync_base_updated_at` from the original server snapshot when available. This lets the web archive conflicting mobile evidence as voided history while preserving a newer web outcome.

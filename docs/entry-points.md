@@ -98,7 +98,7 @@ Change interval/debounce here only — do not hard-code elsewhere.
 | `onLogin()` | `login` | **skipped** |
 | `onReconnect()` | `reconnected` | **skipped** |
 | `onResume()` | `app_resume` | 30s |
-| periodic timer (started by `onLogin`/`onReconnect`/`onResume`'s callers) | `periodic` | 30s |
+| periodic timer (started by `onStartup`/`onLogin`/`onReconnect`/`onResume`) | `periodic` | 30s |
 
 `onLogout()` / `onOffline()` / `onPause()` / `onDetached()` cancel the
 periodic timer and stop the location ping without triggering a sync.
