@@ -25,7 +25,10 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
     if (!opened) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
-          content: const Text('Could not open the store listing.'),
+          content: const Text(
+            'Could not open the store listing. Open Play Store, search '
+            '"FSI ITMS", and tap Install or Update.',
+          ),
           backgroundColor: DSColors.error,
           behavior: SnackBarBehavior.floating,
           margin: EdgeInsets.fromLTRB(
@@ -241,6 +244,26 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                   shape: RoundedRectangleBorder(
                     borderRadius: DSStyles.cardRadius,
                   ),
+                ),
+              ),
+            ),
+
+            // ── Manual fallback hint ───────────────────────────────────────
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                DSSpacing.md,
+                0,
+                DSSpacing.md,
+                DSSpacing.sm + 2,
+              ),
+              child: Text(
+                'If this doesn\'t work, open Play Store, search "FSI ITMS", '
+                'and tap Install or Update.',
+                textAlign: TextAlign.center,
+                style: DSTypography.caption(
+                  color: isDark
+                      ? DSColors.labelTertiaryDark
+                      : DSColors.labelTertiary,
                 ),
               ),
             ),
